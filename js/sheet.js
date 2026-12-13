@@ -213,6 +213,10 @@
         { label: '桁区切り', tip: 'K', icon: ',', cmd: 'comma' },
         { label: '小数点以下を増やす', tip: '0', icon: '.0→', cmd: 'decInc' },
         { label: '小数点以下を減らす', tip: '9', icon: '←.0', cmd: 'decDec' }] },
+      { label: 'スタイル', items: [
+        { label: '条件付き書式', tip: 'L', icon: '▥', cmd: null },
+        { label: 'テーブルとして書式設定', tip: 'T', icon: '▦', cmd: null },
+        { label: 'セルのスタイル', tip: 'J', icon: '▣', cmd: null }] },
       { label: 'セル', items: [
         { label: '挿入', tip: 'I', icon: '⊕', menu: [
           { label: 'セルの挿入', tip: 'I', cmd: 'insertDialog' }, { label: 'シートの行を挿入', tip: 'R', cmd: 'insertRow' },

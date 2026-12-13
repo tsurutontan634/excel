@@ -18,8 +18,8 @@
   function diffDays(a, b) { return Math.round((parseYmd(b) - parseYmd(a)) / 86400000); }
 
   function fresh(today) {
-    return { v: 1, settings: { layout: 'jis', minutes: 5, sound: true, deadline: null, started: today, onboarded: false },
-      items: {}, stats: { xp: 0, sessions: 0, savedSec: 0, streak: 0, lastDay: null, days: {} } };
+    return { v: 1, settings: { layout: 'jis', minutes: 5, sound: true, volume: 0.7, keySound: true, kbd: 'hint', kbdModel: 'full', deadline: null, started: today, onboarded: false },
+      items: {}, stats: { xp: 0, sessions: 0, savedSec: 0, streak: 0, lastDay: null, days: {}, attack: {}, tests: [] } };
   }
 
   function Store(catalog, opts) {
@@ -88,6 +88,16 @@
     return r;
   };
 
+  // 「もう知ってる」：今日の確認を飛ばし、数日後の復習（ヒントなし）で本当に覚えているか確かめる
+  Store.prototype.markKnown = function (id) {
+    var today = this.today(), st = this.state, r = st.items[id];
+    if (!r) r = st.items[id] = { box: 0, due: today, seen: 0, ok: 0, miss: 0, best: null, intro: null, last: null, retry: false, v: -1 };
+    if (!r.intro) r.intro = today;
+    r.box = Math.max(r.box, 2); r.due = addDays(today, INTERVALS[r.box]); r.retry = false; r.last = today;
+    this.save();
+    return r;
+  };
+
   // ----- 今日の出題 -----
   Store.prototype.available = function (it, lock) {
     if (it.needsLock && !lock) return false;
@@ -146,6 +156,18 @@
     d.missions++; if (grade === 'good') d.perfect++; if (grade === 'intro') d.intro++; d.xp += xp;
     st.xp += xp; st.savedSec += Math.max(0, savedSec || 0);
     if (st.lastDay !== today) { st.streak = st.lastDay === addDays(today, -1) ? st.streak + 1 : 1; st.lastDay = today; }
+    this.save();
+  };
+  Store.prototype.logAttack = function (course, ms) {
+    var ta = this.state.stats.attack || (this.state.stats.attack = {}), prev = ta[course] ? ta[course].best : null, isBest = prev === null || ms < prev;
+    if (isBest) ta[course] = { best: Math.round(ms), day: this.today() };
+    this.save();
+    return { isBest: isBest, prev: prev };
+  };
+  Store.prototype.attackBest = function (course) { var ta = this.state.stats.attack || {}; return ta[course] ? ta[course].best : null; };
+  Store.prototype.logTest = function (score, n, ms) {
+    var t = this.state.stats.tests || (this.state.stats.tests = []);
+    t.push({ day: this.today(), score: score, n: n, ms: Math.round(ms) }); if (t.length > 30) t.shift();
     this.save();
   };
   Store.prototype.logSession = function () { this.state.stats.sessions++; this.save(); };
