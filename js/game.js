@@ -447,6 +447,12 @@
       navigator.keyboard.getLayoutMap().then(function (map) { var v = map.get('BracketLeft'); if (v === '@') lay = 'jis'; else if (v === '[') lay = 'us'; if (app.modal) draw(); }, function () {});
     }
   }
+  function confirmBox(text, yes, onYes) {
+    app.modal = { key: function (ev) { if (ev.key === 'Escape') closeModal(); },
+      act: function (a) { if (a === 'cf-yes') { closeModal(); onYes(); } else if (a === 'cf-no') closeModal(); } };
+    $('#modal').innerHTML = '<div class="box"><h2>確認</h2><p>' + esc(text) + '</p><div class="btns" style="margin-top:18px"><button class="btn danger" data-act="cf-yes">' + esc(yes) + '</button><button class="btn" data-act="cf-no">やめる <small>Esc</small></button></div></div>';
+    $('#modal').hidden = false;
+  }
   function closeModal() { app.modal = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 
   // ---------- 入力の振り分け ----------
@@ -462,7 +468,7 @@
     else if (a === 'free') { app.catIdx = +el.dataset.idx; startFree(el.dataset.id); }
     else if (a === 'export') exportData();
     else if (a === 'import') $('#set-file').click();
-    else if (a === 'reset') { if (window.confirm('進捗をすべて消して最初からやり直します。よろしいですか？')) { store.reset(); app.bonusNew = 0; show('home'); openOnboard(); } }
+    else if (a === 'reset') confirmBox('進捗をすべて消して、最初からやり直します。元には戻せません。', '消してやり直す', function () { store.reset(); app.bonusNew = 0; show('home'); openOnboard(); });
   }
   document.addEventListener('click', function (e) { var t = e.target.closest && e.target.closest('[data-act]'); if (t) act(t.dataset.act, t); });
 
