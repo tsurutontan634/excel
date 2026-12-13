@@ -34,7 +34,27 @@ for (const layout of ['jis', 'us']) {
     });
   }
 }
+// 実務課題：項目ごとに、手本の範囲を選んで手本のキーを押せば完了になるか。前の項目を壊さないか。最後の項目で初めて完成になるか
+let caseRuns = 0;
+for (const layout of ['jis', 'us']) for (const cs of EX.CASES) for (let seed = 1; seed <= 25; seed++) {
+  const m = EX.buildCase(cs.id, seed * 911), tag = `${cs.id} seed=${m.seed} ${layout}`;
+  caseRuns++;
+  if (!cs.title || !cs.sub || !cs.minutes) { bad(cs.id + ' missing text'); continue; }
+  if (m.goal(m.book) || m.checks(m.book).some(c => c[1])) { bad(tag + ' something already done at start'); continue; }
+  let good = true;
+  m.stages.forEach((st, i) => {
+    if (!good) return;
+    if (st.at) { try { XL.parseRange(st.at); } catch (e) { bad(tag + ' bad range ' + st.at); good = false; return; } m.book.select(st.at); if (!m.atOk(st)) { bad(tag + ' atOk false after selecting ' + st.at); good = false; return; } }
+    try { KEYS.toEvents(st.keys, layout).forEach(ev => run(m.book, ev)); } catch (e) { bad(tag + ' stage ' + i + ' threw: ' + e.message); good = false; return; }
+    const ch = m.checks(m.book);
+    for (let j = 0; j <= i; j++) if (!ch[j][1]) { bad(tag + ` after stage ${i} ("${st.label}"), check ${j} ("${ch[j][0]}") is not done`); good = false; return; }
+    if (i < m.stages.length - 1 && m.goal(m.book)) { bad(tag + ' complete before the last stage'); good = false; }
+  });
+  if (good && !m.goal(m.book)) { bad(tag + ' not complete after all stages'); good = false; }
+  if (good && m.par !== KEYS.strokes(m.keys, layout)) { bad(tag + ' par mismatch'); good = false; }
+  if (good) pass++;
+}
 const ids = new Set(EX.ITEMS.map(i => i.id));
 EX.ITEMS.forEach(it => (it.requires || []).forEach(r => { if (!ids.has(r)) bad(it.id + ' requires unknown ' + r); }));
-console.log(`missions: ${EX.ITEMS.length} items, ${EX.ITEMS.reduce((a, i) => a + i.variants.length, 0)} variants, ${count} runs, ${pass} passed, ${fail} failed`);
+console.log(`missions: ${EX.ITEMS.length} items, ${EX.ITEMS.reduce((a, i) => a + i.variants.length, 0)} variants, ${EX.CASES.length} cases, ${count + caseRuns} runs, ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

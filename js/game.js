@@ -2,14 +2,15 @@
 (function () {
   'use strict';
   var XL = window.XL, XLUI = window.XLUI, KEYS = window.KEYS, EXCEL = window.EXCEL, STORE = window.STORE, SND = window.SND, KBD = window.KBD;
-  var CATALOG = EXCEL.ITEMS, LEVELS = EXCEL.LEVELS, byId = EXCEL.byId;
+  var CATALOG = EXCEL.ITEMS, LEVELS = EXCEL.LEVELS, byId = EXCEL.byId, CASES = EXCEL.CASES, caseById = EXCEL.caseById;
+  function itemOf(id) { return byId[id] || caseById[id]; }
   var params = new URLSearchParams(location.search);
   var store = new STORE.Store(CATALOG);
   var app = { screen: 'home', lock: false, forceLock: params.get('lock') === '1', lockRefused: false, session: null, view: null, board: null, catIdx: 0, bonusNew: 0, last: null, ticker: null, modal: null, starting: false };
 
-  var MODE_LABEL = { lesson: '新しい技', check: '定着チェック', review: '復習', recap: 'おさらい', retry: 'もう一度', extra: '追加練習', free: '自由練習', test: 'テスト', attack: 'タイムアタック' };
-  var KIND_LABEL = { timed: '時間を決めて', endless: 'どんどん進む', review: '復習だけ', test: 'テスト', attack: 'タイムアタック', free: '自由練習' };
-  var TEST_N = 10, ATTACK_N = 10, MIN_POOL = 5, HINT_PENALTY = 10000, RECAP_EVERY = 3;
+  var MODE_LABEL = { lesson: '新しい技', check: '定着チェック', review: '復習', recap: 'おさらい', retry: 'もう一度', extra: '追加練習', free: '自由練習', test: 'テスト', attack: 'タイムアタック', case: '実務課題' };
+  var KIND_LABEL = { timed: '時間を決めて', endless: 'どんどん進む', review: '復習だけ', test: 'テスト', attack: 'タイムアタック', free: '自由練習', case: '実務課題' };
+  var TEST_N = 10, ATTACK_N = 10, MIN_POOL = 5, HINT_PENALTY = 10000, CASE_HINT = 15000, RECAP_EVERY = 3;
   var LOCK_KEYS = ['Escape', 'PageUp', 'PageDown', 'F1', 'F4', 'F5', 'F11', 'F12'];
   'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(function (c) { LOCK_KEYS.push('Key' + c); });
   '0123456789'.split('').forEach(function (c) { LOCK_KEYS.push('Digit' + c); });
@@ -119,7 +120,7 @@
     var p = store.pace(), due = store.due(lockOn()).length, mins = S().minutes, n = pool().length;
     var held = CATALOG.filter(function (it) { return it.needsLock && !lockOn(); }).length;
     function tb(m, k) { return '<button class="cap' + (m === mins ? ' main' : '') + '" data-act="start" data-kind="timed" data-min="' + m + '"><kbd>' + k + '</kbd><b>' + m + '<small>分</small></b>' + (m === mins ? '<span>Enter でも開始</span>' : '') + '</button>'; }
-    function mb(kind, k, name, sub, off) { return '<button class="cap wide' + (off ? ' off' : '') + '" data-act="' + (kind === 'attack' ? 'attack' : 'start') + '" data-kind="' + kind + '"><kbd>' + k + '</kbd><b>' + name + '</b><span>' + sub + '</span></button>'; }
+    function mb(kind, k, name, sub, off) { return '<button class="cap wide' + (off ? ' off' : '') + '" data-act="' + (kind === 'attack' ? 'attack' : kind === 'case' ? 'cases' : 'start') + '" data-kind="' + kind + '"><kbd>' + k + '</kbd><b>' + name + '</b><span>' + sub + '</span></button>'; }
     var need = n < MIN_POOL ? 'あと ' + (MIN_POOL - n) + ' つ覚えると使えます' : '';
     var road = LEVELS.map(function (l) {
       var its = CATALOG.filter(function (it) { return it.level === l.id; }), done = its.filter(function (it) { return store.mastered(it.id); }).length;
@@ -137,12 +138,14 @@
       mb('review', 'R', '復習だけ', due ? '期限が来ている ' + due + ' 件' : '苦手な順に 10 問', n === 0) +
       mb('test', 'T', 'テスト', need || TEST_N + ' 問・ヒントなしで採点', n < MIN_POOL) +
       mb('attack', 'A', 'タイムアタック', need || '覚えた技で速さを競う', n < MIN_POOL) + '</div>' +
+      '<h2>集大成</h2><div class="deck one">' + mb('case', 'J', '実務課題', '関数とショートカットを組み合わせて、資料を 1 枚仕上げる。かかった時間を記録（' + CASES.filter(function (c) { return store.attackBest('case:' + c.id) !== null; }).length + ' / ' + CASES.length + ' 課題クリア）') + '</div>' +
       (held ? '<p class="note">ブラウザ自身が使うキー（シート切り替えなど）の技 ' + held + ' 個は、この環境では出題を保留しています。</p>' : '') +
       '<div class="links"><button data-act="catalog"><kbd>Z</kbd>図鑑・自由練習</button><button data-act="settings"><kbd>S</kbd>設定</button></div>' +
       '</section>' +
       '<aside class="side">' +
       '<section class="progress"><h2>進み具合</h2>' + meterHTML(p) + '</section>' +
-      '<section class="road"><h2>道のり<small>クリックで図鑑へ</small></h2><ol>' + road + '</ol>' +
+      '<section class="road"><h2>道のり<small>クリックで図鑑へ</small></h2><ol>' + road +
+      '<li data-act="cases"><span class="no">修</span><div><b>集大成　実務課題</b><span>覚えた技と関数をつなげて、資料を 1 枚仕上げる</span></div><div class="dots">' + CASES.map(function (c) { return '<i class="dot ' + (store.attackBest('case:' + c.id) !== null ? 'mastered' : '') + '" title="' + esc(c.title) + '"></i>'; }).join('') + '</div><em>' + CASES.filter(function (c) { return store.attackBest('case:' + c.id) !== null; }).length + '/' + CASES.length + '</em></li></ol>' +
       '<p class="legend"><i class="dot mastered"></i>習得<i class="dot learning"></i>練習中<i class="dot"></i>これから</p></section>' +
       '</aside></div>';
   }
@@ -192,6 +195,7 @@
         s.course = c.id; s.courseName = c.name || '';
         s.queue = (c.ids ? shuffle(c.ids.slice()) : sample(ATTACK_N)).map(function (id) { return { id: id, mode: 'attack' }; });
       }
+      else if (kind === 'case') { s.queue = [{ id: s.caseId, mode: 'case' }]; s.caseName = caseById[s.caseId].title; }
       s.total = s.queue.length;
       beginSession();
     });
@@ -247,7 +251,7 @@
   function nextTask() {
     var s = app.session, task;
     if (s.kind === 'timed' && Date.now() >= s.endsAt) return endSession();
-    function take() { var t = s.queue.shift(); while (t && byId[t.id].needsLock && !lockOn()) t = s.queue.shift(); return t; }
+    function take() { var t = s.queue.shift(); while (t && itemOf(t.id).needsLock && !lockOn()) t = s.queue.shift(); return t; }
     task = take();
     if (!task && s.kind === 'free') task = { id: s.freeId, mode: 'free' };
     if (!task && refill(s)) task = take();
@@ -255,20 +259,24 @@
     startTask(task);
   }
   function startTask(task, fixedVariant, fixedSeed) {
-    var s = app.session, it = byId[task.id], rec = store.rec(it.id), n = it.variants.length, vi, m, tries = 0;
-    if (fixedVariant !== undefined) vi = fixedVariant;
+    var s = app.session, it = itemOf(task.id), isCase = task.mode === 'case', rec = isCase ? null : store.rec(it.id), n = isCase ? 1 : it.variants.length, vi, m, tries = 0;
+    if (isCase) vi = 0;
+    else if (fixedVariant !== undefined) vi = fixedVariant;
     else if (task.mode === 'lesson') vi = 0;
     else { vi = Math.floor(Math.random() * n); if (n > 1 && rec && rec.v === vi) vi = (vi + 1) % n; }
-    do { m = EXCEL.build(it.id, vi, tries === 0 ? fixedSeed : undefined); tries++; } while (m.goal(m.book) && tries < 8);
-    s.cur = { task: task, it: it, m: m, vi: vi, seed: m.seed, strokes: 0, hinted: false, resets: 0, shownAt: performance.now(), done: false, log: [], expect: KEYS.toEvents(m.keys, layout()), kstep: 0 };
+    if (isCase) m = EXCEL.buildCase(it.id, fixedSeed);
+    else do { m = EXCEL.build(it.id, vi, tries === 0 ? fixedSeed : undefined); tries++; } while (m.goal(m.book) && tries < 8);
+    s.cur = { task: task, it: it, m: m, vi: vi, seed: m.seed, strokes: 0, hinted: false, resets: 0, shownAt: performance.now(), done: false, log: [], expect: isCase ? [] : KEYS.toEvents(m.keys, layout()), kstep: 0,
+      stage: 0, hintStage: -1, hints: 0, hintLog: {}, doneN: 0 };
     $('#feedback').hidden = true;
     if (app.board) app.board.release();
     renderSession(true);
   }
   function resetMission(auto) {
-    var c = cur();
-    c.m = EXCEL.build(c.it.id, c.vi, c.seed);
+    var c = cur(), isCase = c.task.mode === 'case';
+    c.m = isCase ? EXCEL.buildCase(c.it.id, c.seed) : EXCEL.build(c.it.id, c.vi, c.seed);
     c.strokes = 0; c.log = []; c.kstep = 0; c.resets++;
+    if (isCase) { c.hintStage = -1; c.hinted = false; c.expect = []; c.stage = 0; c.doneN = 0; toast('盤面を最初の状態に戻しました（時間はそのまま進みます）'); }
     if (auto) { c.hinted = true; toast('手数が増えすぎたので盤面を戻しました。ヒントを表示します', 3000); sound('again'); }
     renderSession(true);
   }
@@ -304,20 +312,21 @@
   // ---------- セッション画面 ----------
   function renderSession(ensure) {
     var c = cur(); if (!c) return;
-    renderHud(); renderBrief(); renderKbd();
+    renderHud(); renderBrief(); renderKbd(); renderTasks();
     app.view.render(c.m.book, { ghost: c.m.ghost, ensure: !!ensure });
     renderFoot();
   }
   function remainText() {
     var s = app.session, done = s.results.length;
     if (s.kind === 'free') return '';
+    if (s.kind === 'case') return s.cur ? '完了 ' + s.cur.m.checks(s.cur.m.book).filter(function (x) { return x[1]; }).length + ' / ' + s.cur.m.stages.length : '';
     if (s.kind === 'test' || s.kind === 'attack' || s.kind === 'review') return '第 ' + Math.min(s.total, done + (s.cur && !s.cur.done ? 1 : 0)) + ' 問 / ' + s.total + ' 問';
     if (s.kind === 'endless') return 'このセッションで覚えた技 ' + s.learned.length + ' 個';
     return s.quotaDone ? '今日の目安は達成' : 'こなした課題 ' + done;
   }
   function renderHud() {
     var s = app.session, c = s.cur, lv = levelOf(c.it), canAdd = s.kind === 'timed' || s.kind === 'endless' || s.kind === 'review', canKnow = canAdd;
-    $('#hud').innerHTML = '<span class="mode ' + c.task.mode + '">' + MODE_LABEL[c.task.mode] + '</span><span class="where">Lv' + lv.id + ' ' + lv.name + '</span>' +
+    $('#hud').innerHTML = '<span class="mode ' + c.task.mode + '">' + MODE_LABEL[c.task.mode] + '</span><span class="where">' + (lv ? 'Lv' + lv.id + ' ' + lv.name : esc(c.it.title)) + '</span>' +
       '<span class="sp"></span>' +
       (canKnow ? '<button class="hbtn" data-act="known" title="この技は知っているので先へ進む">知ってる → 次へ</button>' : '') +
       (canAdd ? '<button class="hbtn" data-act="add-new" title="次に新しい技を1つ足す">＋ 新しい技</button>' : '') +
@@ -330,7 +339,7 @@
   function tick() {
     var s = app.session, el = $('#timer');
     if (!s || !el) return;
-    if (s.kind === 'attack') { el.textContent = clock(attackTime(s), true); el.className = 'timer run'; return; }
+    if (s.kind === 'attack' || s.kind === 'case') { el.textContent = clock(attackTime(s), true); el.className = 'timer run'; return; }
     if (s.kind !== 'timed') { el.textContent = ''; return; }
     var left = s.endsAt - (s.paused ? s.pausedAt : Date.now());
     if (left <= 0) { el.textContent = '0:00'; el.className = 'timer over'; el.title = 'この1問で終了'; return; }
@@ -338,10 +347,60 @@
     el.className = 'timer' + (left <= 30000 ? ' low' : '');
   }
   function guiding() { var c = cur(); return !!c && !c.done && (c.task.mode === 'lesson' || c.hinted); }
-  function stepPlan() { var c = cur(); return guiding() && c.kstep < c.expect.length ? KBD.plan(c.expect[c.kstep], { layout: layout(), model: S().kbdModel }) : null; }
+  function stepPlan() { var c = cur(); return guiding() && c.kstep < c.expect.length && caseAtOk(c) ? KBD.plan(c.expect[c.kstep], { layout: layout(), model: S().kbdModel }) : null; }
+
+  // ---------- 実務課題（段階つきの課題） ----------
+  function caseStage(c) { var ch = c.m.checks(c.m.book); for (var i = 0; i < ch.length; i++) if (!ch[i][1]) return i; return -1; }
+  // いま止まっている段階に合わせて、手本の表示を出し入れする（その段階が終わったら手本は消える）
+  function syncCase(c) {
+    c.stage = caseStage(c);
+    if (c.hintStage !== c.stage || c.stage < 0) { c.hintStage = -1; c.hinted = false; c.expect = []; c.kstep = 0; c.m.ghost = null; }
+  }
+  // 手本のキーは「決まった範囲を選んだ状態」から始まる。そこを選べているか
+  function caseAtOk(c) { if (c.task.mode !== 'case' || c.stage < 0) return true; return c.kstep > 0 || c.m.atOk(c.m.stages[c.stage]); }
+  function caseHint() {
+    var s = app.session, c = s.cur; syncCase(c);
+    if (c.stage < 0 || c.hinted) return;
+    var st = c.m.stages[c.stage];
+    c.hintStage = c.stage; c.hinted = true; c.hints++; c.hintLog[c.stage] = 1; s.penalty += CASE_HINT;
+    c.expect = KEYS.toEvents(st.keys, layout()); c.kstep = 0; c.m.ghost = st.at || null;
+    renderSession(false);
+  }
+  function renderTasks() {
+    var c = cur(), el = $('#tasks'), on = !!c && c.task.mode === 'case';
+    el.hidden = !on; if (!on) return;
+    var ch = c.m.checks(c.m.book), n = ch.filter(function (x) { return x[1]; }).length;
+    el.innerHTML = '<h3>やること<small>' + n + ' / ' + ch.length + '</small></h3><ol>' + ch.map(function (x, i) { return '<li class="' + (x[1] ? 'ok' : i === c.stage && !c.done ? 'now' : '') + '"><i>' + (x[1] ? '✓' : '') + '</i><span>' + esc(x[0]) + '</span></li>'; }).join('') + '</ol>' +
+      '<p>順番は自由。全部に ✓ が付いたら完成です。</p>';
+  }
+  function caseDone() {
+    var s = app.session, c = s.cur, ms = performance.now() - c.shownAt, n = c.m.stages.length;
+    c.done = true; c.hinted = false; c.m.ghost = null;
+    var xp = n * 5 + (c.hints ? 0 : Math.round(n * 2.5)), grade = c.hints ? 'hard' : 'good';
+    store.logMission(grade, 0, xp);
+    s.xp += xp; s.sumMs += ms; s.did[c.it.id] = 1; s.lastId = c.it.id;
+    s.results.push({ id: c.it.id, grade: grade, ms: ms, strokes: c.strokes, par: c.m.par, mode: 'case' });
+    s.caseLog = { strokes: c.strokes, par: c.m.par, hints: c.hints, resets: c.resets, stages: c.m.stages.map(function (st, i) { return { label: st.label, at: st.at, keys: st.keys, hinted: !!c.hintLog[i] }; }) };
+    sound('good', { combo: 6 });
+    var fb = $('#feedback');
+    fb.className = 'good'; fb.hidden = false;
+    fb.innerHTML = '<div class="g stamp">完成</div><div class="d"><b>' + clock(ms + s.penalty, true) + '</b>' + (s.penalty ? '（手本の加算 ' + s.penalty / 1000 + ' 秒を含む）' : ' ・ 手本なし') + ' ・ ' + c.strokes + ' 手</div><div class="skip">Enter で結果へ</div>';
+    renderHud(); renderTop(); renderKbd(); renderBrief(); renderTasks();
+    c.readyAt = performance.now() + 400;
+    c.timer = setTimeout(advance, 2600);
+  }
   function renderBrief() {
     var s = app.session, c = s.cur, it = c.it, m = c.m, mode = c.task.mode, checks = '', help, sp = stepPlan();
     var how = sp && sp.text ? '<div class="how"><b>押し方</b>' + esc(sp.text) + (c.expect.length > 1 ? '<em>' + (c.kstep + 1) + ' / ' + c.expect.length + ' 手目</em>' : '') + '</div>' : '';
+    if (mode === 'case') {
+      var st = c.stage >= 0 ? m.stages[c.stage] : null, nd = m.checks(m.book).filter(function (x) { return x[1]; }).length;
+      if (c.hinted && st) help = '<div class="help hint long"><div class="ttl"><span>手本（+' + CASE_HINT / 1000 + '秒）</span>' + esc(st.label) + '</div>' +
+        (st.at ? '<div class="desc">まず <b>' + esc(st.at) + '</b> を選ぶ（盤面のオレンジの枠）。選べたら：</div>' : '') + '<div class="kline">' + keysHTML(st.keys) + '</div>' + (st.note ? '<div class="desc">' + esc(st.note) + '</div>' : '') + how + '</div>';
+      else help = '<div class="help"><div class="par">完了 <b>' + nd + '</b> / ' + m.stages.length + '<i></i>いま <b>' + c.strokes + '</b> 手</div>' +
+        '<div class="desc">やり方も順番も自由。右の「やること」が全部 ✓ になれば完成。<kbd>F1</kbd> で、いま止まっている項目の手本（+' + CASE_HINT / 1000 + ' 秒）。最初からやり直すなら <kbd>Shift</kbd><span class="plus">+</span><kbd>F1</kbd></div></div>';
+      $('#brief').innerHTML = '<div class="memo"><div class="who">' + esc(m.who) + 'より</div><div class="prompt">' + m.prompt + '</div></div>' + help;
+      return;
+    }
     if (m.checks) checks = '<div class="checks">' + m.checks(m.book).map(function (x) { return '<span class="' + (x[1] ? 'ok' : '') + '">' + (x[1] ? '✓ ' : '□ ') + esc(x[0]) + '</span>'; }).join('') + '</div>';
     var long = c.expect.length > 10 ? ' long' : '';
     if (mode === 'lesson') help = '<div class="help lesson' + long + '"><div class="ttl"><span>新しい技</span>' + esc(it.title) + '</div><div class="kline">' + keysHTML(m.keys) + '</div><div class="desc">' + esc(it.what) + ' <b>使いどころ：</b>' + esc(it.when) + '</div>' + how + '</div>';
@@ -368,11 +427,16 @@
   }
 
   function afterInput() {
-    var c = cur(), ok = false;
+    var c = cur(), ok = false, isCase = c.task.mode === 'case';
+    if (isCase) {
+      syncCase(c);
+      var nd = c.m.checks(c.m.book).filter(function (x) { return x[1]; }).length;
+      if (nd > c.doneN) sound('tick'); c.doneN = nd;
+    }
     renderSession(false);
     try { ok = c.m.goal(c.m.book); } catch (e) { ok = false; }
-    if (ok) success();
-    else if (c.strokes > (c.it.loose ? c.m.par * 4 + 40 : c.m.par * 3 + 8)) resetMission(true);
+    if (ok) { if (isCase) caseDone(); else success(); }
+    else if (!isCase && c.strokes > (c.it.loose ? c.m.par * 4 + 40 : c.m.par * 3 + 8)) resetMission(true);
   }
   function success() {
     var s = app.session, c = s.cur, it = c.it, mode = c.task.mode, ms = performance.now() - c.shownAt;
@@ -450,6 +514,7 @@
     if (s.results.length && s.kind !== 'free') store.logSession();
     if (finished && s.kind === 'test' && s.results.length === s.total) { s.score = testScore(s); store.logTest(s.score, s.total, s.sumMs); }
     if (finished && s.kind === 'attack' && s.results.length === s.total) { s.time = s.sumMs + s.penalty; s.record = store.logAttack(s.course, s.time); }
+    if (finished && s.kind === 'case') { s.time = s.sumMs + s.penalty; s.record = store.logAttack('case:' + s.caseId, s.time); }
     app.last = s; app.session = null;
     if (s.kind === 'free') return show('catalog');
     if (!finished) return show('home');
@@ -485,13 +550,15 @@
     if (ev.key === 'F1') {
       if (ev.repeat) return;
       if (ev.shift) resetMission(false);
+      else if (c.task.mode === 'case') caseHint();
       else if (c.task.mode !== 'lesson' && !c.hinted) { c.hinted = true; if (s.kind === 'attack') s.penalty += HINT_PENALTY; renderSession(true); }
       return;
     }
     if (ev.key === 'Process' || e.isComposing) { toast('日本語入力がオンです。半角/全角キーで英数に切り替えてください'); return; }
     if (XL.MODS[ev.key]) { c.m.book.handleKey(ev); return; }
+    var atOk = caseAtOk(c);
     c.m.book.handleKey(fixSymbol(ev));
-    if (sameKey(ev, c.expect[c.kstep])) c.kstep++;
+    if (atOk && sameKey(ev, c.expect[c.kstep])) c.kstep++;
     c.strokes++; c.log.push(KEYS.label(ev));
     if (S().sound && S().keySound && !ev.repeat) { SND.setVolume(S().volume); SND.play('key'); }
     afterInput();
@@ -509,7 +576,22 @@
   }
 
   // ---------- 結果 ----------
+  function renderCaseResult(s) {
+    var r = store.rank(), L = s.caseLog, rec = s.record || { isBest: false, prev: null };
+    $('#result').innerHTML = '<div class="wrap"><p class="eyebrow">実務課題の記録</p><h1>' + esc(s.caseName) + '</h1><p class="lead">+' + s.xp + ' XP' + (L.resets ? ' ・ やり直し ' + L.resets + ' 回' : '') + '</p>' +
+      (r.index > s.startRank ? '<p class="rankup">ランクが上がりました：<b>' + r.name + '</b></p>' : '') +
+      '<div class="big-res"><span class="num">' + clock(s.time, true) + '</span>' + (rec.isBest ? '<span class="unit best">自己ベスト</span>' : '') +
+      '<p>' + (s.penalty ? '手本の加算 ' + s.penalty / 1000 + ' 秒を含む' : '手本なしで完成') + (rec.prev !== null ? ' ・ これまでの最速 ' + clock(Math.min(rec.prev, s.time), true) : '') + '</p></div>' +
+      '<div class="res-top three">' +
+      '<div class="stat"><b>' + L.strokes + '<small>手</small></b><span>かかった手数（手本どおりなら ' + L.par + ' 手）</span></div>' +
+      '<div class="stat"><b>' + L.hints + '<small>回</small></b><span>手本を見た回数（1 回につき +' + CASE_HINT / 1000 + ' 秒）</span></div>' +
+      '<div class="stat"><b>' + L.stages.length + '</b><span>仕上げた項目</span></div></div>' +
+      '<h2>手本の押し方（自分のやり方と比べる）</h2><table class="list"><tr><th>やること</th><th>選ぶ範囲</th><th>キー</th><th></th></tr>' +
+      L.stages.map(function (st) { return '<tr><td>' + esc(st.label) + '</td><td>' + esc(st.at || '—') + '</td><td>' + keysHTML(st.keys) + '</td><td>' + (st.hinted ? '<span class="badge again">手本を見た</span>' : '<span class="badge good">自力</span>') + '</td></tr>'; }).join('') + '</table>' +
+      '<div class="links"><button data-act="home"><kbd>Enter</kbd>ホームへ</button><button data-act="again"><kbd>R</kbd>同じ課題をもう一度（数字は変わります）</button></div></div>';
+  }
   function renderResult() {
+    if (app.last && app.last.kind === 'case') return renderCaseResult(app.last);
     var s = app.last, p = store.pace(), r = store.rank();
     var n = s.results.length, good = s.results.filter(function (x) { return x.grade === 'good'; }).length;
     var learned = s.results.filter(function (x) { return x.grade === 'intro'; }).length, known = s.results.filter(function (x) { return x.grade === 'known'; }).length;
@@ -534,7 +616,7 @@
       rows.map(function (q) { var it = byId[q.id], rec = store.rec(q.id); return '<tr><td>' + esc(it.title) + '</td><td>' + keysHTML(it.keys) + '</td><td><span class="badge ' + q.worst + '">' + label[q.worst] + '</span></td><td>' + q.n + '</td><td>' + (rec && rec.due ? (rec.due <= store.today() ? '今日もう一度' : fmtDate(rec.due)) : '') + '</td></tr>'; }).join('') + '</table>' +
       '<div class="links"><button data-act="home"><kbd>Enter</kbd>ホームへ</button><button data-act="again"><kbd>R</kbd>同じやり方でもう一度</button></div></div>';
   }
-  function again() { var s = app.last; if (!s) return show('home'); start(s.kind, s.kind === 'timed' ? { minutes: s.minutes } : s.kind === 'attack' ? { course: s.course } : {}); }
+  function again() { var s = app.last; if (!s) return show('home'); start(s.kind, s.kind === 'timed' ? { minutes: s.minutes } : s.kind === 'attack' ? { course: s.course } : s.kind === 'case' ? { caseId: s.caseId } : {}); }
 
   // ---------- 図鑑 ----------
   function renderCatalog() {
@@ -646,6 +728,16 @@
       '</div><p class="small">レベルの技をすべて覚えると、そのレベルの通しコースが増えます。</p><div class="btns end"><button class="btn" data-act="cf-no">やめる <small>Esc</small></button></div></div>';
     $('#modal').hidden = false;
   }
+  function caseBox() {
+    var list = CASES;
+    app.modal = { key: function (ev) { if (ev.key === 'Escape') closeModal(); else if (/^[1-9]$/.test(ev.key) && list[+ev.key - 1]) this.go(list[+ev.key - 1].id); },
+      go: function (id) { closeModal(); start('case', { caseId: id }); },
+      act: function (a, el) { if (a === 'case-go') this.go(el.dataset.id); else if (a === 'cf-no') closeModal(); } };
+    $('#modal').innerHTML = '<div class="box"><p class="eyebrow">集大成</p><h2>実務課題を選ぶ</h2><p>1 枚のシートを、頼まれたとおりに仕上げます。やり方も順番も自由で、できた項目から ✓ が付きます。全部そろうまでの時間を記録します。手本は <kbd>F1</kbd>（1 回につき +' + CASE_HINT / 1000 + ' 秒）。</p><div class="courses">' +
+      list.map(function (c, i) { var b = store.attackBest('case:' + c.id); return '<button class="course" data-act="case-go" data-id="' + c.id + '"><kbd>' + (i + 1) + '</kbd><b>' + esc(c.title) + '</b><span>' + esc(c.sub) + ' ・ 目安 ' + c.minutes + ' 分</span><em>' + (b === null ? '未クリア' : '最速 ' + clock(b, true)) + '</em></button>'; }).join('') +
+      '</div><p class="small">関数（Lv8）と Alt のリボン操作（Lv5）まで覚えてからが本番です。先に試しても構いません。出題の予定には影響しません。</p><div class="btns end"><button class="btn" data-act="cf-no">やめる <small>Esc</small></button></div></div>';
+    $('#modal').hidden = false;
+  }
   function closeModal() { app.modal = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 
   // ---------- 入力の振り分け ----------
@@ -653,6 +745,7 @@
     if (app.modal) { app.modal.act(a, el); return; }
     if (a === 'start') start(el.dataset.kind, el.dataset.kind === 'timed' ? { minutes: +el.dataset.min } : {});
     else if (a === 'attack') attackBox();
+    else if (a === 'cases') caseBox();
     else if (a === 'catalog') show('catalog');
     else if (a === 'road') { var first = CATALOG.findIndex(function (it) { return it.level === +el.dataset.lv; }); app.catIdx = Math.max(0, first); show('catalog'); }
     else if (a === 'settings') show('settings');
@@ -685,7 +778,7 @@
     if (app.screen === 'home') {
       if (k === 'Enter' || k === ' ') { e.preventDefault(); start('timed', { minutes: S().minutes }); }
       else if (k === '1') start('timed', { minutes: 3 }); else if (k === '2') start('timed', { minutes: 5 }); else if (k === '3') start('timed', { minutes: 10 });
-      else if (c === 'KeyD') start('endless'); else if (c === 'KeyR') start('review'); else if (c === 'KeyT') start('test'); else if (c === 'KeyA') attackBox();
+      else if (c === 'KeyD') start('endless'); else if (c === 'KeyR') start('review'); else if (c === 'KeyT') start('test'); else if (c === 'KeyA') attackBox(); else if (c === 'KeyJ') caseBox();
       else if (c === 'KeyZ') show('catalog'); else if (c === 'KeyS') show('settings');
     } else if (app.screen === 'result') {
       if (k === 'Enter' || k === 'Escape') { e.preventDefault(); show('home'); } else if (c === 'KeyR') again();

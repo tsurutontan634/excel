@@ -1059,6 +1059,126 @@
     ]
   });
 
+  // ===== 実務課題（集大成） =====
+  // 1 枚のシートで、関数とショートカットを組み合わせて資料を仕上げる。出題間隔には入れず、かかった時間を記録する。
+  // 段階(stage)ごとに「どこを選んで(at)・何を押すか(keys)・できたか(ok)」を持つ。keys は at を選んだ状態から始める前提。
+  var CASES = [];
+  function kase(o) { CASES.push(o); }
+  function stage(label, at, keys, ok, note) { return { label: label, at: at, keys: keys, ok: ok, note: note || '' }; }
+  function rg(r1, c1, r2, c2) { return A(r1, c1) + ':' + A(r2, c2); }
+  function sumOf(a) { return a.reduce(function (p, q) { return p + q; }, 0); }
+  function boldAll(b, range) { return fmtAll(b, range, function (f) { return !!f.b; }); }
+  function nfAll(b, range, nf) { return fmtAll(b, range, function (f) { return f.nf === nf; }); }
+  function handoff() { return stage('カーソルを A1 に戻して保存', null, ['Ctrl+Home', 'Ctrl+S'], function (b) { return b.activeA1() === 'A1' && !b.isMulti() && b.saveCount > 0 && b.saved; }, '保存のあとに手を入れると未保存に戻るので、いちばん最後に。'); }
+  function wide(b, c1, c2, w) { for (var c = c1; c <= c2; c++) b.sh.colW[c] = w; }
+
+  kase({ id: 'case.report', title: '月次レポートを仕上げる', sub: '合計 → 構成比（$）→ 書式 → 保存', minutes: 2, uses: ['Alt+{eq}', 'F4', 'Ctrl+Enter', 'Ctrl+Shift+1', 'Ctrl+Shift+5'],
+    build: function (rng) { var g, d, n, T, P, tot;
+      return M({ prompt: '定例に出す月次レポート。<b>合計と構成比</b>を入れて、<b>見られる形</b>に整えて。終わったら A1 に戻して保存まで。',
+        setup: function (b) {
+          n = rng.int(5, 6); d = sales(rng, n, 3, 1230); d[0].push('合計', '構成比'); for (var i = 1; i <= n; i++) d[i].push('', '');
+          g = put(b, d, 'B2'); T = g.C0 + 4; P = g.C0 + 5; b.load([['合計']], A(g.RL + 1, g.C0)); wide(b, g.C0 + 1, P, 84); b.select(A(g.R1, T));
+          var rows = d.slice(1).map(function (r) { return r[1] + r[2] + r[3]; }); tot = sumOf(rows); var R = g.RL + 1;
+          this.stages = [
+            stage('店舗ごとの合計（' + XL.colName(T) + ' 列）', rg(g.R1, T, g.RL, T), ['Alt+{eq}'], function (b) { return colOk(b, T, g.R1, rows); }, '範囲を選んでから Alt + = を押すと、左に並んだ数字の合計がまとめて入る。'),
+            stage('月ごとの合計（' + R + ' 行目）', rg(R, g.C0 + 1, R, T), ['Alt+{eq}'], function (b) { return [1, 2, 3].every(function (j) { return cellOk(b, R, g.C0 + j, sumOf(col(d, j))); }) && cellOk(b, R, T, tot); }),
+            stage('構成比（店舗の合計 ÷ 全体の合計）', rg(g.R1, P, g.RL, P), ['type:=', 'Left', 'type:/', 'Left', 'Down*' + n, 'F4', 'Ctrl+Enter'], function (b) { return colOk(b, P, g.R1, rows.map(function (x) { return x / tot; })); }, '全体の合計セルは F4 で $ を付けて固定。Ctrl + Enter で選択範囲すべてに入る。'),
+            stage('構成比を ％ 表示', rg(g.R1, P, g.RL, P), ['Ctrl+Shift+5'], function (b) { return nfAll(b, rg(g.R1, P, g.RL, P), 'percent'); }),
+            stage('金額を桁区切り', rg(g.R1, g.C0 + 1, R, T), ['Ctrl+Shift+1'], function (b) { return nfAll(b, rg(g.R1, g.C0 + 1, R, T), 'comma'); }),
+            stage('合計の行を太字', rg(R, g.C0, R, T), ['Ctrl+B'], function (b) { return boldAll(b, rg(R, g.C0, R, T)); }),
+            stage('表に外枠の罫線', rg(g.R0, g.C0, R, P), ['Ctrl+Shift+{amp}'], function (b) { return outlined(b, rg(g.R0, g.C0, R, P)); }),
+            handoff()
+          ];
+        } }); } });
+
+  kase({ id: 'case.orders', title: '注文明細を完成させる', sub: 'VLOOKUP → 掛け算 → 合計 → 書式', minutes: 2, uses: ['type:=VLOOKUP(', 'Ctrl+Enter', 'Alt+{eq}', 'Ctrl+Shift+1'],
+    build: function (rng) { var g, m, ms, n, picks = [], qty = [], R;
+      return M({ prompt: '注文データが届いた。<b>単価をマスタから引いて、金額と合計</b>まで出して。数字は桁区切りで。',
+        setup: function (b) {
+          ms = master(rng, rng.int(5, 6), true); n = rng.int(5, 6); var rows = [['コード', '数量', '単価', '金額']];
+          for (var i = 0; i < n; i++) { var k = rng.int(0, ms.codes.length - 1); picks.push(k); qty.push(rng.int(2, 30) * 10); rows.push([ms.codes[k], qty[i], '', '']); }
+          g = put(b, rows, 'B2'); R = g.RL + 1; b.load([['合計']], A(R, g.C0)); m = put(b, ms.rows, A(g.R0, g.CL + 2)); b.sh.colW[m.C0 + 1] = 96; wide(b, g.C0 + 2, g.CL, 84);
+          var prices = picks.map(function (k) { return ms.prices[k]; }), amts = prices.map(function (p, i) { return p * qty[i]; }), PR = g.C0 + 2, AM = g.CL;
+          b.select(A(g.R1, PR));
+          this.stages = [
+            stage('単価をマスタから引く（全行）', rg(g.R1, PR, g.RL, PR), ['type:=vlookup(', 'Left*2', 'type:,' + ab(m.R1, m.C0, m.RL, m.CL) + ',3,0)', 'Ctrl+Enter'], function (b) { return colOk(b, PR, g.R1, prices); }, 'マスタの範囲には $ を付ける（F4）。最後の 0 は「完全一致」。XLOOKUP や INDEX+MATCH でもよい。'),
+            stage('金額 ＝ 数量 × 単価（全行）', rg(g.R1, AM, g.RL, AM), ['type:=', 'Left*2', 'type:*', 'Left', 'Ctrl+Enter'], function (b) { return colOk(b, AM, g.R1, amts); }),
+            stage('金額の合計', A(R, AM), ['Alt+{eq}', 'Enter'], function (b) { return cellOk(b, R, AM, sumOf(amts)); }),
+            stage('単価と金額を桁区切り', rg(g.R1, PR, R, AM), ['Ctrl+Shift+1'], function (b) { return nfAll(b, rg(g.R1, PR, R, AM), 'comma'); }),
+            stage('合計の行を太字', rg(R, g.C0, R, AM), ['Ctrl+B'], function (b) { return boldAll(b, rg(R, g.C0, R, AM)); }),
+            handoff()
+          ];
+        } }); } });
+
+  kase({ id: 'case.summary', title: '明細から地域別の集計表を作る', sub: 'SUMIF × 2 → 達成率 → IF で判定', minutes: 3, uses: ['type:=SUMIF(', 'F4', 'type:=IF(', 'Ctrl+Shift+5'],
+    build: function (rng) { var g, q, d, regs, n;
+      return M({ prompt: '店舗の明細から、右の<b>地域別の集計表</b>を埋めて。<b>達成率が 100% 以上なら OK、未満は NG</b> の判定も。',
+        setup: function (b) {
+          n = rng.int(8, 10); d = byRegion(rng, n); regs = d.regs; var rows = d.rows.map(function (r, i) { return i ? [r[0], r[1], r[2] * 10, (r[2] + rng.int(-3, 3) * 10) * 10] : ['地域', '店舗', '売上', '目標']; });
+          rows[1][3] = rows[1][2] - 100; rows[2][3] = rows[2][2] + 4000;
+          g = put(b, rows, 'B2'); q = put(b, [['地域', '売上', '目標', '達成率', '判定']].concat(regs.map(function (x) { return [x, '', '', '', '']; })), A(g.R0, g.CL + 2)); wide(b, g.C0 + 2, g.CL, 78); wide(b, q.C0 + 1, q.C0 + 2, 84);
+          function by(j) { return regs.map(function (x) { return sumOf(rows.slice(1).filter(function (r) { return r[0] === x; }).map(function (r) { return r[j]; })); }); }
+          var sv = by(2), tv = by(3), rate = sv.map(function (x, i) { return x / tv[i]; }), S1 = q.C0 + 1, T1 = q.C0 + 2, RT = q.C0 + 3, JD = q.CL;
+          b.select(A(q.R1, S1));
+          this.stages = [
+            stage('地域ごとの売上合計', rg(q.R1, S1, q.RL, S1), ['type:=sumif(' + ab(g.R1, g.C0, g.RL, g.C0) + ',', 'Left', 'type:,' + ab(g.R1, g.C0 + 2, g.RL, g.C0 + 2) + ')', 'Ctrl+Enter'], function (b) { return colOk(b, S1, q.R1, sv); }, '条件は "関東" と打たず、集計表の地域のセルを指す。範囲 2 つには $ を付ける。'),
+            stage('地域ごとの目標合計', rg(q.R1, T1, q.RL, T1), ['type:=sumif(' + ab(g.R1, g.C0, g.RL, g.C0) + ',', 'Left*2', 'type:,' + ab(g.R1, g.CL, g.RL, g.CL) + ')', 'Ctrl+Enter'], function (b) { return colOk(b, T1, q.R1, tv); }),
+            stage('達成率 ＝ 売上 ÷ 目標', rg(q.R1, RT, q.RL, RT), ['type:=', 'Left*2', 'type:/', 'Left', 'Ctrl+Enter'], function (b) { return colOk(b, RT, q.R1, rate); }),
+            stage('達成率を ％ 表示', rg(q.R1, RT, q.RL, RT), ['Ctrl+Shift+5'], function (b) { return nfAll(b, rg(q.R1, RT, q.RL, RT), 'percent'); }),
+            stage('判定（100% 以上は OK、未満は NG）', rg(q.R1, JD, q.RL, JD), ['type:=if(', 'Left', 'type:>=1,"OK","NG")', 'Ctrl+Enter'], function (b) { return colOk(b, JD, q.R1, rate.map(function (x) { return x >= 1 ? 'OK' : 'NG'; })); }, '100% は数式の中では 1。文字は "OK" のように二重引用符で囲む。'),
+            stage('売上と目標を桁区切り', rg(q.R1, S1, q.RL, T1), ['Ctrl+Shift+1'], function (b) { return nfAll(b, rg(q.R1, S1, q.RL, T1), 'comma'); }),
+            handoff()
+          ];
+        } }); } });
+
+  kase({ id: 'case.yoy', title: '前年比つきの表を提出用に整える', sub: '合計 → IFERROR → Alt のリボン操作', minutes: 3, uses: ['Alt+{eq}', 'type:=IFERROR(', 'Alt', 'H', 'B', 'A'],
+    build: function (rng) { var g, n, R, G;
+      return M({ prompt: '事業別の実績に<b>合計と伸び率</b>を入れて。前期が 0 の事業は<b>エラーにせず 0</b>。そのあと<b>罫線・中央揃え・目盛線</b>まで整えて。',
+        setup: function (b) {
+          n = rng.int(5, 6); var names = rng.shuffle(DIVS).slice(0, n), z = rng.int(1, n - 1), rows = [['事業部', '今期', '前期', '伸び率']], want = [];
+          names.forEach(function (nm, i) { var prev = i === z ? 0 : rng.int(20, 90) * 100, now = rng.int(20, 99) * 100; rows.push([nm, now, prev, '']); want.push(prev ? now / prev - 1 : 0); });
+          g = put(b, rows, 'B2'); R = g.RL + 1; G = g.CL; b.load([['合計']], A(R, g.C0)); wide(b, g.C0 + 1, G, 80);
+          var sn = sumOf(col(rows, 1)), sp = sumOf(col(rows, 2)); want.push(sn / sp - 1);
+          b.select(A(R, g.C0 + 1));
+          this.stages = [
+            stage('今期・前期の合計', rg(R, g.C0 + 1, R, g.C0 + 2), ['Alt+{eq}'], function (b) { return cellOk(b, R, g.C0 + 1, sn) && cellOk(b, R, g.C0 + 2, sp); }),
+            stage('伸び率（今期 ÷ 前期 − 1。エラーは 0）を合計行まで', rg(g.R1, G, R, G), ['type:=iferror(', 'Left*2', 'type:/', 'Left', 'type:-1,0)', 'Ctrl+Enter'], function (b) { return colOk(b, G, g.R1, want); }, '式を IFERROR( … , 0) で包むと、#DIV/0! のときだけ 0 になる。'),
+            stage('伸び率を ％ 表示', rg(g.R1, G, R, G), ['Ctrl+Shift+5'], function (b) { return nfAll(b, rg(g.R1, G, R, G), 'percent'); }),
+            stage('金額を桁区切り', rg(g.R1, g.C0 + 1, R, g.C0 + 2), ['Ctrl+Shift+1'], function (b) { return nfAll(b, rg(g.R1, g.C0 + 1, R, g.C0 + 2), 'comma'); }),
+            stage('見出しを中央揃え', rg(g.R0, g.C0, g.R0, G), ['Alt', 'H', 'A', 'C'], function (b) { return fmtAll(b, rg(g.R0, g.C0, g.R0, G), function (f) { return f.al === 'c'; }); }),
+            stage('表全体に格子の罫線', rg(g.R0, g.C0, R, G), ['Alt', 'H', 'B', 'A'], function (b) { return fmtAll(b, rg(g.R0, g.C0, R, G), function (f) { return !!f.bd && f.bd.t && f.bd.b && f.bd.l && f.bd.r; }); }),
+            stage('目盛線を消す', null, ['Alt', 'W', 'V', 'G'], function (b) { return b.sh.gridlines === false; }),
+            handoff()
+          ];
+        } }); } });
+
+  kase({ id: 'case.final', title: '卒業課題：明細から報告用の表まで', sub: '粗利 → SUMIF → 率 → 判定 → 合計 → 仕上げ', minutes: 5, uses: ['type:=SUMIF(', 'type:=IF(', 'Alt+{eq}', 'Alt', 'H', 'B', 'A'],
+    build: function (rng) { var g, q, n, regs;
+      return M({ prompt: '明細に<b>粗利</b>を足して、右に<b>地域別の報告用の表</b>を作って。<b>粗利率 30% 以上は OK</b>。合計・書式・罫線まで仕上げて保存。',
+        setup: function (b) {
+          n = rng.int(8, 9); var d = byRegion(rng, n); regs = d.regs; var rows = d.rows.map(function (r, i) { return i ? [r[0], r[1], r[2] * 100, Math.round(r[2] * 100 * rng.int(55, 80) / 100), ''] : ['地域', '店舗', '売上', '原価', '粗利']; });
+          g = put(b, rows, 'B2'); var GP = g.CL; wide(b, g.C0 + 2, GP, 78);
+          q = put(b, [['地域', '売上', '粗利', '粗利率', '判定']].concat(regs.map(function (x) { return [x, '', '', '', '']; })).concat([['合計', '', '', '', '']]), A(g.R0, g.CL + 2)); wide(b, q.C0 + 1, q.C0 + 2, 84);
+          var gp = rows.slice(1).map(function (r) { return r[2] - r[3]; }), QL = q.RL - 1, R = q.RL, S1 = q.C0 + 1, G1 = q.C0 + 2, RT = q.C0 + 3, JD = q.CL;
+          function by(vals) { return regs.map(function (x) { return sumOf(vals.filter(function (v, i) { return rows[i + 1][0] === x; })); }); }
+          var sv = by(col(rows, 2)), gv = by(gp), rate = sv.map(function (x, i) { return gv[i] / x; }), ts = sumOf(sv), tg = sumOf(gv);
+          b.select(A(g.R1, GP));
+          this.stages = [
+            stage('明細に粗利（売上 − 原価）を全行', rg(g.R1, GP, g.RL, GP), ['type:=', 'Left*2', 'type:-', 'Left', 'Ctrl+Enter'], function (b) { return colOk(b, GP, g.R1, gp); }),
+            stage('地域ごとの売上合計', rg(q.R1, S1, QL, S1), ['type:=sumif(' + ab(g.R1, g.C0, g.RL, g.C0) + ',', 'Left', 'type:,' + ab(g.R1, g.C0 + 2, g.RL, g.C0 + 2) + ')', 'Ctrl+Enter'], function (b) { return colOk(b, S1, q.R1, sv); }, '条件は集計表の地域のセルを指す。範囲 2 つには $ を付ける。'),
+            stage('地域ごとの粗利合計', rg(q.R1, G1, QL, G1), ['type:=sumif(' + ab(g.R1, g.C0, g.RL, g.C0) + ',', 'Left*2', 'type:,' + ab(g.R1, GP, g.RL, GP) + ')', 'Ctrl+Enter'], function (b) { return colOk(b, G1, q.R1, gv); }),
+            stage('売上と粗利の合計（合計行）', rg(R, S1, R, G1), ['Alt+{eq}'], function (b) { return cellOk(b, R, S1, ts) && cellOk(b, R, G1, tg); }),
+            stage('粗利率 ＝ 粗利 ÷ 売上（合計行まで）', rg(q.R1, RT, R, RT), ['type:=', 'Left', 'type:/', 'Left*2', 'Ctrl+Enter'], function (b) { return colOk(b, RT, q.R1, rate.concat([tg / ts])); }),
+            stage('粗利率を ％ 表示', rg(q.R1, RT, R, RT), ['Ctrl+Shift+5'], function (b) { return nfAll(b, rg(q.R1, RT, R, RT), 'percent'); }),
+            stage('判定（粗利率 30% 以上は OK、未満は NG）', rg(q.R1, JD, QL, JD), ['type:=if(', 'Left', 'type:>=0.3,"OK","NG")', 'Ctrl+Enter'], function (b) { return colOk(b, JD, q.R1, rate.map(function (x) { return x >= 0.3 ? 'OK' : 'NG'; })); }, '30% は数式の中では 0.3。'),
+            stage('金額を桁区切り（明細と集計表）', rg(q.R1, S1, R, G1), ['Ctrl+Shift+1', 'Ctrl+Home', 'Right*3', 'Down*2', 'Ctrl+Shift+Right', 'Ctrl+Shift+Down', 'Ctrl+Shift+1'], function (b) { return nfAll(b, rg(q.R1, S1, R, G1), 'comma') && nfAll(b, rg(g.R1, g.C0 + 2, g.RL, GP), 'comma'); }, '離れた 2 か所。1 か所めを整えたら、もう 1 か所を選んで同じキー（F4 でも繰り返せる）。'),
+            stage('合計の行を太字', rg(R, q.C0, R, JD), ['Ctrl+B'], function (b) { return boldAll(b, rg(R, q.C0, R, RT)); }),
+            stage('集計表に格子の罫線', rg(q.R0, q.C0, R, JD), ['Alt', 'H', 'B', 'A'], function (b) { return fmtAll(b, rg(q.R0, q.C0, R, JD), function (f) { return !!f.bd && f.bd.t && f.bd.b && f.bd.l && f.bd.r; }); }),
+            stage('目盛線を消す', null, ['Alt', 'W', 'V', 'G'], function (b) { return b.sh.gridlines === false; }),
+            handoff()
+          ];
+        } }); } });
+
   // ---------- ミッション生成 ----------
   var byId = {};
   ITEMS.forEach(function (it, i) { it.app = 'excel'; it.order = i; byId[it.id] = it; });
@@ -1083,6 +1203,28 @@
     return m;
   }
 
-  root.EXCEL = { LEVELS: LEVELS, ITEMS: ITEMS, byId: byId, build: build, RNG: RNG };
+  var caseById = {};
+  CASES.forEach(function (c) { c.app = 'excel'; caseById[c.id] = c; });
+  // 実務課題を組み立てる。checks（段階ごとの出来）・goal（全部できて、入力中でない）・keys（手本を通しで）をここで付ける
+  function buildCase(id, seed) {
+    var cs = caseById[id];
+    seed = seed === undefined ? Math.floor(Math.random() * 1e9) : seed;
+    var m = cs.build(RNG(seed));
+    m.item = cs; m.kase = cs; m.variant = 0; m.seed = seed;
+    m.file = FILES[seed % FILES.length]; m.who = WHO[(seed >> 3) % 3];
+    var b = new XL.Book();
+    b.fileName = m.file;
+    m.setup(b);
+    m.checks = function (bk) { return m.stages.map(function (s) { var ok = false; try { ok = !!s.ok(bk); } catch (e) { ok = false; } return [s.label, ok]; }); };
+    m.goal = function (bk) { return ready(bk) && m.checks(bk).every(function (c) { return c[1]; }); };
+    m.atOk = function (s) { return !s.at || m.book.selA1() === s.at; };
+    m.keys = []; m.stages.forEach(function (s) { m.keys = m.keys.concat(s.keys); });
+    m.par = KEYS.strokes(m.keys);
+    b.undoStack = []; b.toast = null; b.saved = false;
+    m.book = b;
+    return m;
+  }
+
+  root.EXCEL = { LEVELS: LEVELS, ITEMS: ITEMS, byId: byId, build: build, RNG: RNG, CASES: CASES, caseById: caseById, buildCase: buildCase };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.EXCEL;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -58,6 +58,7 @@
     hard: function (g, t) { note(g, 'wood', 392.0, t, 0.32, 0.22); note(g, 'wood', 523.25, t + 0.09, 0.4, 0.2); },
     again: function (g, t) { note(g, 'soft', 311.13, t, 0.28, 0.2, true); note(g, 'soft', 233.08, t + 0.13, 0.42, 0.2, true); },
     intro: function (g, t) { [523.25, 659.25, 783.99].forEach(function (f, i) { note(g, 'bell', f, t + i * 0.07, 0.7, 0.13); }); },
+    tick: function (g, t) { note(g, 'wood', 880.0, t, 0.22, 0.17); note(g, 'wood', 1318.51, t + 0.05, 0.25, 0.13); },
     known: function (g, t) { note(g, 'wood', 659.25, t, 0.3, 0.2); note(g, 'wood', 987.77, t + 0.07, 0.35, 0.18); },
     start: function (g, t) { note(g, 'wood', 392.0, t, 0.25, 0.2); note(g, 'wood', 587.33, t + 0.1, 0.25, 0.2); note(g, 'wood', 783.99, t + 0.2, 0.4, 0.2); },
     end: function (g, t) { [523.25, 783.99, 1046.5, 1318.51].forEach(function (f, i) { note(g, 'bell', f, t + i * 0.1, 1.3, 0.13); }); },

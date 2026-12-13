@@ -212,6 +212,52 @@ function combo(ev) {
   await shot('result-attack');
   await page.keyboard.press('Enter');
 
+  // 7b) 実務課題（集大成）：やることリスト・手本・タイムの記録
+  const caseIds = await page.evaluate(() => EXCEL.CASES.map(c => c.id));
+  ok(await page.evaluate(() => /実務課題/.test(document.querySelector('#home .deck.one').textContent) && document.querySelectorAll('#home .road li').length === EXCEL.LEVELS.length + 1), 'ホームに実務課題の入口がある');
+  await page.keyboard.press('j');
+  ok(await page.evaluate(() => document.querySelectorAll('#modal .course').length) === caseIds.length, '実務課題：' + caseIds.length + ' つから選べる');
+  await shot('case-list');
+  await page.keyboard.press('Escape');
+  const introBefore = await page.evaluate(() => JSON.stringify(DOJO.store.state.items));
+  for (let k = 0; k < caseIds.length; k++) {
+    await page.keyboard.press('j'); await page.keyboard.press(String(k + 1)); await inSession();
+    ok(await ev('s.kind') === 'case' && await cur('c.it.id') === caseIds[k], caseIds[k] + ' が始まる');
+    const nst = await cur('c.m.stages.length');
+    ok(await page.evaluate(() => !document.querySelector('#tasks').hidden && document.querySelectorAll('#tasks li').length) === nst && await page.evaluate(() => document.querySelectorAll('#tasks li.ok').length) === 0, caseIds[k] + '：やることが ' + nst + ' 個、最初は全部未完了');
+    if (k === 0) {
+      await shot('case-start');
+      await page.keyboard.press('ArrowRight'); await page.keyboard.press('Shift+F1');
+      ok(await cur('c.strokes') === 0 && await cur('c.resets') === 1 && await cur('c.m.book.activeA1()') === await cur('c.m.stages[0].at.split(":")[0]'), '実務課題でも Shift+F1 で盤面が最初に戻る');
+      await page.keyboard.press('F1');
+      ok(await ev('s.penalty') === 15000 && await cur('c.hinted') && await cur('c.m.ghost') === await cur('c.m.stages[0].at'), '手本は +15 秒で、選ぶ範囲が盤面に出る');
+      ok(await page.evaluate(() => /を選ぶ/.test(document.querySelector('#brief .help').textContent) && !!document.querySelector('#xl .ghost')), '手本に「まず選ぶ範囲」とキーが出る');
+      await page.keyboard.press('F1');
+      ok(await ev('s.penalty') === 15000, '同じ項目の手本は 2 回押しても加算されない');
+      await shot('case-hint');
+    }
+    for (let i = 0; i < nst; i++) {
+      // 範囲選びは課題の本筋ではないので直接選び、技のキーだけ実際に押す
+      const keys = await page.evaluate(i => { const c = DOJO.app.session.cur, st = c.m.stages[i]; if (st.at) c.m.book.select(st.at); return KEYS.toEvents(st.keys, 'us'); }, i);
+      await play(keys);
+      ok(await cur('c.m.checks(c.m.book)[' + i + '][1]'), caseIds[k] + ' の ' + (i + 1) + ' 番めが手本のキーで完了になる');
+      if (k === 0 && i === 0) ok(!(await cur('c.hinted')) && await cur('c.m.ghost') === null, 'その項目が終わると手本は消える');
+      if (k === caseIds.length - 1 && i === 5) await shot('case-mid');
+    }
+    ok(await cur('c.done'), caseIds[k] + '：全部そろうと完成');
+    await page.waitForTimeout(450); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => DOJO.app.screen === 'result', null, { timeout: 4000 });
+    const cr = await page.evaluate(id => ({ time: DOJO.app.last.time, best: DOJO.store.attackBest('case:' + id), isBest: DOJO.app.last.record.isBest, shown: document.querySelector('.big-res .num').textContent, rows: document.querySelectorAll('#result table.list tr').length, pen: DOJO.app.last.penalty }), caseIds[k]);
+    ok(cr.best === Math.round(cr.time) && cr.isBest && /^\d+:\d\d\.\d$/.test(cr.shown) && cr.rows === nst + 1 && cr.pen === (k === 0 ? 15000 : 0), caseIds[k] + '：タイムが記録され、手本の一覧が出る ' + JSON.stringify(cr));
+    if (k === 0) await shot('case-result');
+    await page.keyboard.press('Enter');
+  }
+  ok(introBefore === await page.evaluate(() => JSON.stringify(DOJO.store.state.items)), '実務課題は復習の予定を動かさない');
+  ok(await page.evaluate(() => document.querySelectorAll('#home .road li:last-child .dot.mastered').length) === caseIds.length, 'クリアした課題がホームの道のりに付く');
+  await page.keyboard.press('j'); await page.keyboard.press('1'); await inSession();
+  await page.keyboard.press('F9'); await page.keyboard.press('q');
+  ok(await screen() === 'home', '途中でやめたら記録は付かずホームへ');
+
   // 8) 再読み込みしても進捗が残る／図鑑・設定・書き出し
   await page.reload();
   ok(await page.evaluate(() => DOJO.store.countIntroduced()) === 8 && await page.evaluate(() => DOJO.store.attackBest('mix')) === Math.round(ta.time), '再読み込み後も進捗と記録が残る');
