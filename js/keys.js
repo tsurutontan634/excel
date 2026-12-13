@@ -83,7 +83,7 @@
     if (/^Key[A-Z]$/.test(e.code || '')) k = e.code.slice(3);
     else if (/^Digit\d$/.test(e.code || '') && (e.ctrl || e.alt)) k = e.code.slice(5);
     else k = LABEL[k] || k;
-    if (p.length === 1 && p[0] === 'Shift' && k.length === 1 && !/^Key|^Digit/.test(e.code || '') ) p = [];
+    if (p.length === 1 && p[0] === 'Shift' && String(e.key).length === 1 && !/^Key|^Digit/.test(e.code || '') ) p = [];
     if (p.length === 1 && p[0] === 'Shift' && /^Key[A-Z]$/.test(e.code || '')) p = [];
     p.push(k);
     return p;

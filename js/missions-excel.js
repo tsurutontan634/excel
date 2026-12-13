@@ -4,7 +4,7 @@
    {plus} {amp} {under} {eq} はキーボード配列（JIS/US）で実際のキーが変わる記号 */
 (function (root) {
   'use strict';
-  var XL = root.XL, A = XL.a1, MAXR = XL.MAXR;
+  var XL = root.XL, KEYS = root.KEYS, A = XL.a1, MAXR = XL.MAXR;
 
   // ---------- 乱数 ----------
   function RNG(seed) {
@@ -71,7 +71,8 @@
     { id: 4, name: '行・列・シート', sub: '表の形を変える' },
     { id: 5, name: 'Alt リボン操作', sub: 'Alt から順番に押して、リボンのボタンを全部キーで' },
     { id: 6, name: '数式と貼り付け', sub: '合計・値貼り付け・絶対参照' },
-    { id: 7, name: '実戦コンボ', sub: '覚えた技をつなげて、資料を仕上げる' }
+    { id: 7, name: '実戦コンボ', sub: '覚えた技をつなげて、資料を仕上げる' },
+    { id: 8, name: '関数', sub: 'IF・SUMIF・VLOOKUP。数式は矢印キーでセルを指して組み立てる' }
   ];
 
   var ITEMS = [];
@@ -824,6 +825,240 @@
     ]
   });
 
+  // ===== Lv8 関数 =====
+  // 採点は「結果が合っていて、セル参照を使った数式になっているか」。打ち方は自由（loose）なので、手数では減点しない。
+  // 文字列の条件は、日本語入力なしで打てるもの（OK / NG や記号）か、セルを指して渡す形にしている。
+  function lc(r, c) { return A(r, c).toLowerCase(); }
+  function lr(r1, c1, r2, c2) { return lc(r1, c1) + ':' + lc(r2, c2); }
+  function ab(r1, c1, r2, c2) { function one(r, c) { return '$' + XL.colName(c).toLowerCase() + '$' + r; } return one(r1, c1) + ':' + one(r2, c2); }
+  function isF(b, r, c) { var x = b.sh.get(r, c); return !!x && x.f !== undefined && /[A-Z]\$?\d/.test(x.f); }
+  function close(v, want) { if (typeof want === 'number') return typeof v === 'number' && Math.abs(v - want) < 1e-6; return String(v).toUpperCase() === String(want).toUpperCase(); }
+  function cellOk(b, r, c, want) { return isF(b, r, c) && close(b.value(r, c), want); }
+  function colOk(b, c, r1, wants) { return wants.every(function (w, i) { return cellOk(b, r1 + i, c, w); }); }
+  function head(b, r, c, text) { b.load([[text]], A(r, c)); b.fmtRange(A(r, c), { b: true, fill: '#ddebf7' }); }
+  function col(rows, j) { return rows.slice(1).map(function (r) { return r[j]; }); }
+  var REGIONS = ['関東', '関西', '中部', '九州'];
+  var GOODS = ['ノート', 'ボールペン', '付箋', 'ファイル', 'マーカー', 'ホチキス', 'クリップ', '封筒'];
+
+  function cogs(rng, n) {
+    var names = rng.shuffle(DIVS).slice(0, n), rows = [['事業部', '売上', '原価']];
+    names.forEach(function (nm) { var v = rng.int(20, 180) * 100; rows.push([nm, v, Math.round(v * rng.int(45, 80) / 100)]); });
+    return rows;
+  }
+  function perf(rng, n) {
+    var names = rng.shuffle(STORES).slice(0, n), rows = [['店舗', '売上', '目標']];
+    names.forEach(function (nm, i) { var t = rng.int(4, 12) * 100, d = i === 0 ? 50 : i === 1 ? -50 : rng.int(-3, 3) * 50; rows.push([nm, t + d, t]); });
+    return rows;
+  }
+  function byRegion(rng, n) {
+    var regs = rng.shuffle(REGIONS).slice(0, 3), names = rng.shuffle(STORES).slice(0, n), rows = [['地域', '店舗', '売上']];
+    names.forEach(function (nm, i) { rows.push([i < 3 ? regs[i] : rng.pick(regs), nm, rng.int(12, 95) * 10]); });
+    return { rows: rows, regs: regs };
+  }
+  function master(rng, n, keyFirst) {
+    var names = rng.shuffle(GOODS).slice(0, n), codes = rng.shuffle([101, 102, 103, 104, 105, 201, 202, 203, 301, 302]).slice(0, n);
+    var rows = [keyFirst ? ['コード', '商品名', '単価'] : ['商品名', 'コード', '単価']];
+    names.forEach(function (nm, i) { var price = rng.int(8, 98) * 10; rows.push(keyFirst ? [codes[i], nm, price] : [nm, codes[i], price]); });
+    return { rows: rows, codes: codes, names: names, prices: rows.slice(1).map(function (r) { return r[2]; }) };
+  }
+  // 注文リスト（コード・数量）を左に、マスタを右に置く。戻り値に位置と正解をまとめる
+  function lookupBoard(b, rng, keyFirst) {
+    var ms = master(rng, rng.int(5, 6), keyFirst), n = rng.int(4, 5), picks = [], rows = [['コード', '数量']], o = {};
+    for (var i = 0; i < n; i++) { var k = rng.int(0, ms.codes.length - 1); picks.push(k); rows.push([ms.codes[k], rng.int(1, 20)]); }
+    o.g = put(b, rows, origin(rng));
+    o.NAME = o.g.CL + 1; o.PRICE = o.g.CL + 2; o.M0 = o.g.CL + 4;
+    head(b, o.g.R0, o.NAME, '商品名'); head(b, o.g.R0, o.PRICE, '単価');
+    o.m = put(b, ms.rows, A(o.g.R0, o.M0));
+    o.names = picks.map(function (k) { return ms.names[k]; }); o.prices = picks.map(function (k) { return ms.prices[k]; });
+    b.sh.colW[o.NAME] = 96; b.sh.colW[keyFirst ? o.M0 + 1 : o.M0] = 96;
+    return o;
+  }
+
+  item({
+    id: 'fn.point', level: 8, title: '矢印でセルを指して数式を作る', keys: ['type:=', '{arrow}', 'type:−', '{arrow}', 'Enter'], mouse: 9, loose: true,
+    what: '「=」を打ったあと矢印キーを押すと、そのセルの番地が数式に入る。番地を目で読んで打たなくていい。',
+    when: 'すべての数式の基本。隣のセル同士の計算は、番地を打つより指すほうが速くて間違えない。',
+    tip: '演算子（+ - * / や , や カッコ）を打つたびに、また矢印で指せる。指している間は左下に「参照」と出る。',
+    variants: [
+      function (rng) { var g, d, T; return M({ prompt: '一番上の事業の<b>粗利（売上 − 原価）</b>を出して。', keys: ['type:=', 'Left*2', 'type:-', 'Left', 'Enter'],
+        setup: function (b) { d = cogs(rng, rng.int(4, 6)); g = put(b, d, origin(rng)); T = g.CL + 1; head(b, g.R0, T, '粗利'); b.select(A(g.R1, T)); this.ghost = A(g.R1, T); },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, d[1][1] - d[1][2]); } }); },
+      function (rng) { var g, d, T; return M({ prompt: '一番上の事業の<b>利益率（営業利益 ÷ 売上）</b>を出して。', keys: ['type:=', 'Left', 'type:/', 'Left*2', 'Enter'],
+        setup: function (b) { d = pnl(rng, rng.int(4, 6)); g = put(b, d, origin(rng)); T = g.CL + 1; head(b, g.R0, T, '利益率'); b.fmtRange(A(g.R1, T) + ':' + A(g.RL, T), { nf: 'percent', dec: 1 }); b.select(A(g.R1, T)); this.ghost = A(g.R1, T); },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, d[1][2] / d[1][1]); } }); }
+    ]
+  });
+  item({
+    id: 'fn.range', level: 8, title: '範囲を指して集計（AVERAGE / MAX）', keys: ['type:=AVERAGE(', 'Ctrl+Shift+{arrow}', 'Enter'], mouse: 11, loose: true,
+    what: '関数のカッコの中で Ctrl + Shift + 矢印を押すと、データの端までを一気に範囲として指せる。',
+    when: '平均・最大・最小・件数など、列や行をまとめて計算するとき。',
+    tip: '見出しまで入ってしまったら、Shift + 矢印で 1 つ戻す。AVERAGE は文字のセルを無視するので結果は同じだが、範囲は正確に取るのが作法。',
+    variants: [
+      function (rng) { var g, d; return M({ prompt: '表の下に<b>平均</b>を出して。', keys: ['type:=average(', 'Up', 'Ctrl+Shift+Up', 'Shift+Down', 'type:)', 'Enter'],
+        setup: function (b) { d = sales(rng, rng.int(5, 8), 1); g = put(b, d, origin(rng)); b.load([['平均']], A(g.RL + 1, g.C0)); b.select(A(g.RL + 1, g.CL)); this.ghost = A(g.RL + 1, g.CL); },
+        goal: function (b) { var v = col(d, 1); return ready(b) && cellOk(b, g.RL + 1, g.CL, v.reduce(function (p, q) { return p + q; }, 0) / v.length); } }); },
+      function (rng) { var g, d, T; return M({ prompt: '一番上の店舗で、<b>いちばん売れた月の売上（最大）</b>を出して。', keys: ['type:=max(', 'Left', 'Ctrl+Shift+Left', 'Shift+Right', 'type:)', 'Enter'],
+        setup: function (b) { d = sales(rng, rng.int(3, 5), 6); g = put(b, d, origin(rng)); T = g.CL + 1; head(b, g.R0, T, '最大'); b.select(A(g.R1, T)); this.ghost = A(g.R1, T); },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, Math.max.apply(null, d[1].slice(1))); } }); }
+    ]
+  });
+  item({
+    id: 'fn.if', level: 8, title: 'IF（条件で出し分ける）', keys: ['type:=IF(条件, 合うとき, 合わないとき)'], mouse: 14, loose: true,
+    what: '条件に合うかどうかで、表示する値を切り替える。=IF(C3>=D3,"OK","NG") のように書く。',
+    when: '達成／未達、要確認フラグ、区分分けなど。目で見て判断していた作業を数式に任せる。',
+    tip: '文字を出すときは "OK" のように二重引用符で囲む。以上は >=、以下は <=、等しくないは <>。',
+    variants: [
+      function (rng) { var g, d, T; return M({ prompt: '一番上の店舗に判定を入れて。<b>売上が目標以上なら OK、未満なら NG</b>。', keys: ['type:=if(', 'Left*2', 'type:>=', 'Left', 'type:,"OK","NG")', 'Enter'],
+        setup: function (b) { d = perf(rng, rng.int(5, 7)); g = put(b, d, origin(rng)); T = g.CL + 1; head(b, g.R0, T, '判定'); b.select(A(g.R1, T)); this.ghost = A(g.R1, T); },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, d[1][1] >= d[1][2] ? 'OK' : 'NG'); } }); },
+      function (rng) { var g, d, T; return M({ prompt: '<b>全部の店舗</b>に判定を入れて（選択済み）。売上が目標以上なら OK、未満なら NG。', keys: ['type:=if(', 'Left*2', 'type:>=', 'Left', 'type:,"OK","NG")', 'Ctrl+Enter'],
+        setup: function (b) { d = perf(rng, rng.int(5, 7)); g = put(b, d, origin(rng)); T = g.CL + 1; head(b, g.R0, T, '判定'); b.select(A(g.R1, T) + ':' + A(g.RL, T)); },
+        goal: function (b) { return ready(b) && colOk(b, T, g.R1, d.slice(1).map(function (r) { return r[1] >= r[2] ? 'OK' : 'NG'; })); } }); }
+    ]
+  });
+  item({
+    id: 'fn.iferror', level: 8, title: 'IFERROR（エラーを出さない）', keys: ['F2', 'type:=IFERROR(もとの式, エラーのとき)'], mouse: 16, loose: true,
+    what: '式がエラー（#DIV/0! や #N/A）になるときだけ、代わりの値を出す。もとの式を IFERROR( … , 0) で包む。',
+    when: '前期が 0 の伸び率、マスタにないコードの検索など。資料に # のエラーを残さないための定番。',
+    tip: 'すでにある式を包むときは F2 → Home → → で「=」の後ろへ行き、iferror( を打つ。End で末尾へ飛んで ,0) を足す。',
+    variants: [
+      function (rng) { var g, d, T, z; return M({ prompt: '前期が 0 の事業で <b>#DIV/0!</b> が出ている。この式を、<b>エラーのときは 0</b> になるように直して。', keys: ['F2', 'Home', 'Right', 'type:iferror(', 'End', 'type:,0)', 'Enter'],
+        setup: function (b) { growth(b, rng, this, false); },
+        goal: function (b) { var o = this.o; return ready(b) && cellOk(b, o.g.R1 + o.z, o.T, 0); } }); },
+      function (rng) { return M({ prompt: '伸び率の列に <b>#DIV/0!</b> が混じっている。<b>列全体</b>を、エラーのときは 0 になるように直して（選択済み）。', keys: ['F2', 'Home', 'Right', 'type:iferror(', 'End', 'type:,0)', 'Ctrl+Enter'],
+        setup: function (b) { growth(b, rng, this, true); },
+        goal: function (b) { var o = this.o; return ready(b) && colOk(b, o.T, o.g.R1, o.want); } }); }
+    ]
+  });
+  function growth(b, rng, m, all) {
+    var n = rng.int(5, 6), names = rng.shuffle(DIVS).slice(0, n), rows = [['事業部', '今期', '前期']], z = rng.int(1, n - 1), o = { z: z, want: [] };
+    names.forEach(function (nm, i) { var prev = i === z ? 0 : rng.int(20, 90) * 10, now = rng.int(20, 99) * 10; rows.push([nm, now, prev]); o.want.push(prev ? now / prev - 1 : 0); });
+    o.g = put(b, rows, origin(rng)); o.T = o.g.CL + 1; head(b, o.g.R0, o.T, '伸び率');
+    for (var r = o.g.R1; r <= o.g.RL; r++) b.setRaw(r, o.T, '=' + A(r, o.g.C0 + 1) + '/' + A(r, o.g.CL) + '-1');
+    b.fmtRange(A(o.g.R1, o.T) + ':' + A(o.g.RL, o.T), { nf: 'percent', dec: 0 });
+    if (all) b.select(A(o.g.R1, o.T) + ':' + A(o.g.RL, o.T)); else { b.select(A(o.g.R1 + z, o.T)); m.ghost = A(o.g.R1 + z, o.T); }
+    m.o = o;
+  }
+  item({
+    id: 'fn.countif', level: 8, title: 'COUNTIF（条件に合う件数）', keys: ['type:=COUNTIF(範囲, 条件)'], mouse: 14, loose: true,
+    what: '範囲の中で、条件に合うセルがいくつあるかを数える。',
+    when: '達成店舗の数、NG の件数、一定額以上の取引の数など。「何件ある？」に即答するとき。',
+    tip: '数字の条件は ">=500" のように、比較の記号ごと二重引用符で囲む。',
+    variants: [
+      function (rng) { var g, d, T; return M({ prompt: '判定が <b>OK の店舗はいくつ</b>ある？ 右のセルに出して。',
+        setup: function (b) { d = perf(rng, rng.int(6, 9)).map(function (r, i) { return i ? [r[0], r[1], r[1] >= r[2] ? 'OK' : 'NG'] : ['店舗', '売上', '判定']; }); g = put(b, d, origin(rng)); T = g.CL + 3; b.load([['OK の数']], A(g.R1, T - 1)); b.select(A(g.R1, T)); this.ghost = A(g.R1, T);
+          this.keys = ['type:=countif(' + lr(g.R1, g.CL, g.RL, g.CL) + ',"OK")', 'Enter']; },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, col(d, 2).filter(function (x) { return x === 'OK'; }).length); } }); },
+      function (rng) { var g, d, T, th; return M({ prompt: '', 
+        setup: function (b) { d = sales(rng, rng.int(7, 10), 1); th = 500; g = put(b, d, origin(rng)); T = g.CL + 3; b.load([[th + ' 以上']], A(g.R1, T - 1)); b.select(A(g.R1, T)); this.ghost = A(g.R1, T);
+          this.prompt = '売上が <b>' + th + ' 以上の店舗はいくつ</b>ある？ 右のセルに出して。';
+          this.keys = ['type:=countif(' + lr(g.R1, g.CL, g.RL, g.CL) + ',">=' + th + '")', 'Enter']; },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, col(d, 1).filter(function (x) { return x >= th; }).length); } }); }
+    ]
+  });
+  item({
+    id: 'fn.sumif', level: 8, title: 'SUMIF（条件に合うものだけ合計）', keys: ['type:=SUMIF(条件の範囲, 条件, 合計する範囲)'], mouse: 18, loose: true,
+    what: '「地域が関東の行だけ」のように、条件に合う行の数字だけを合計する。',
+    when: '明細の一覧から、地域別・担当別・費目別の集計表を作るとき。コンサルの資料作りで一番よく使う関数のひとつ。',
+    tip: '条件は "関東" と打つより、集計表の見出しセルを指すほうが速く、コピーもできる。下にコピーするなら範囲に $ を付ける（F4）。',
+    variants: [
+      function (rng) { var g, d, T; return M({ prompt: '右の集計表の<b>一番上の地域</b>について、売上の合計を出して。',
+        setup: function (b) { d = byRegion(rng, rng.int(8, 10)); g = put(b, d.rows, origin(rng)); T = g.CL + 3; put(b, [['地域', '売上合計']].concat(d.regs.map(function (x) { return [x, '']; })), A(g.R0, T - 1)); b.select(A(g.R1, T)); this.ghost = A(g.R1, T);
+          this.keys = ['type:=sumif(' + lr(g.R1, g.C0, g.RL, g.C0) + ',', 'Left', 'type:,' + lr(g.R1, g.CL, g.RL, g.CL) + ')', 'Enter']; },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, sumBy(d.rows, d.regs[0])); } }); },
+      function (rng) { var g, d, T; return M({ prompt: '右の集計表を<b>全部の地域</b>ぶん埋めて（選択済み）。範囲がずれないように <b>$</b> を付けて。',
+        setup: function (b) { d = byRegion(rng, rng.int(8, 10)); g = put(b, d.rows, origin(rng)); T = g.CL + 3; put(b, [['地域', '売上合計']].concat(d.regs.map(function (x) { return [x, '']; })), A(g.R0, T - 1)); b.select(A(g.R1, T) + ':' + A(g.R1 + 2, T));
+          this.keys = ['type:=sumif(' + ab(g.R1, g.C0, g.RL, g.C0) + ',', 'Left', 'type:,' + ab(g.R1, g.CL, g.RL, g.CL) + ')', 'Ctrl+Enter']; },
+        goal: function (b) { return ready(b) && colOk(b, T, g.R1, d.regs.map(function (x) { return sumBy(d.rows, x); })); } }); }
+    ]
+  });
+  function sumBy(rows, reg) { return rows.slice(1).filter(function (r) { return r[0] === reg; }).reduce(function (p, r) { return p + r[r.length - 1]; }, 0); }
+  item({
+    id: 'fn.sumifs', level: 8, title: 'SUMIFS（条件を 2 つ以上）', keys: ['type:=SUMIFS(合計する範囲, 範囲1, 条件1, 範囲2, 条件2)'], mouse: 22, loose: true,
+    what: '「地域が関東 かつ 区分が新規」のように、複数の条件をすべて満たす行だけを合計する。',
+    when: '地域×商品、月×担当のような、2 つの軸で切った集計を作るとき。',
+    tip: 'SUMIF と違って、合計する範囲が最初に来る。順番を間違えやすいので「何を足すか → どこが何なら」と覚える。',
+    variants: [
+      function (rng) { var g, rows, T, regs, kind, want; return M({ prompt: '右の条件（<b>地域 と 区分の両方</b>）に合う売上の合計を出して。',
+        setup: function (b) { var d = byRegion(rng, rng.int(8, 10)); regs = d.regs; rows = d.rows.map(function (r, i) { return i ? [r[0], i % 2 ? '新規' : rng.pick(['新規', '既存']), r[2]] : ['地域', '区分', '売上']; }); rows[2][1] = '既存';
+          kind = rng.pick(['新規', '既存']); g = put(b, rows, origin(rng)); T = g.CL + 4; put(b, [['地域', '区分', '売上合計'], [regs[0], kind, '']], A(g.R0, T - 2)); b.select(A(g.R1, T)); this.ghost = A(g.R1, T);
+          want = rows.slice(1).filter(function (r) { return r[0] === regs[0] && r[1] === kind; }).reduce(function (p, r) { return p + r[2]; }, 0);
+          this.keys = ['type:=sumifs(' + lr(g.R1, g.CL, g.RL, g.CL) + ',' + lr(g.R1, g.C0, g.RL, g.C0) + ',', 'Left*2', 'type:,' + lr(g.R1, g.C0 + 1, g.RL, g.C0 + 1) + ',', 'Left', 'type:)', 'Enter']; },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, want); } }); }
+    ]
+  });
+  item({
+    id: 'fn.vlookup', level: 8, title: 'VLOOKUP（表から探して持ってくる）', keys: ['type:=VLOOKUP(探す値, 表, 何列目, 0)'], mouse: 20, loose: true,
+    what: 'コードなどを手がかりに、別の表の同じ行から値を持ってくる。最後の 0（FALSE）は「完全に一致するものだけ」の意味。',
+    when: '商品コードから商品名・単価を引く、社員番号から部署を引くなど。2 つの表をつなぐときの定番。',
+    tip: '最後の 0 を忘れると「近い値」を返してしまい、気づきにくい間違いになる。探す値は、表のいちばん左の列になければいけない。',
+    variants: [
+      function (rng) { var o; return M({ prompt: '一番上の注文の<b>商品名</b>を、右の商品マスタから引いてきて。',
+        setup: function (b) { o = lookupBoard(b, rng, true); b.select(A(o.g.R1, o.NAME)); this.ghost = A(o.g.R1, o.NAME);
+          this.keys = ['type:=vlookup(', 'Left*2', 'type:,' + lr(o.m.R1, o.m.C0, o.m.RL, o.m.CL) + ',2,0)', 'Enter']; },
+        goal: function (b) { return ready(b) && cellOk(b, o.g.R1, o.NAME, o.names[0]); } }); },
+      function (rng) { var o; return M({ prompt: '<b>全部の注文</b>の<b>単価</b>を、商品マスタから引いてきて（選択済み）。表の範囲には <b>$</b> を付けて。',
+        setup: function (b) { o = lookupBoard(b, rng, true); o.names.forEach(function (nm, i) { b.setRaw(o.g.R1 + i, o.NAME, nm); }); b.select(A(o.g.R1, o.PRICE) + ':' + A(o.g.RL, o.PRICE));
+          this.keys = ['type:=vlookup(', 'Left*3', 'type:,' + ab(o.m.R1, o.m.C0, o.m.RL, o.m.CL) + ',3,0)', 'Ctrl+Enter']; },
+        goal: function (b) { return ready(b) && colOk(b, o.PRICE, o.g.R1, o.prices); } }); }
+    ]
+  });
+  item({
+    id: 'fn.xlookup', level: 8, title: 'XLOOKUP（新しい検索。左側も引ける）', keys: ['type:=XLOOKUP(探す値, 探す列, 持ってくる列)'], mouse: 20, loose: true,
+    what: '探す列と持ってくる列を別々に指定する。VLOOKUP と違い、探す列が左端でなくてもよく、列番号を数えなくていい。',
+    when: 'Microsoft 365 / Excel 2021 以降が使える職場なら、VLOOKUP の代わりにこちらが主流になりつつある。',
+    tip: '古い Excel で開く相手に渡すファイルでは使えない（#NAME? になる）。相手の環境が不明なら INDEX + MATCH か VLOOKUP にする。',
+    variants: [
+      function (rng) { var o; return M({ prompt: '一番上の注文の<b>商品名</b>を、右のマスタから引いてきて。マスタは<b>コードが左端にない</b>ので XLOOKUP で。',
+        setup: function (b) { o = lookupBoard(b, rng, false); b.select(A(o.g.R1, o.NAME)); this.ghost = A(o.g.R1, o.NAME);
+          this.keys = ['type:=xlookup(', 'Left*2', 'type:,' + lr(o.m.R1, o.m.C0 + 1, o.m.RL, o.m.C0 + 1) + ',' + lr(o.m.R1, o.m.C0, o.m.RL, o.m.C0) + ')', 'Enter']; },
+        goal: function (b) { return ready(b) && cellOk(b, o.g.R1, o.NAME, o.names[0]); } }); },
+      function (rng) { var o; return M({ prompt: '<b>全部の注文</b>の<b>単価</b>を XLOOKUP で引いてきて（選択済み）。範囲には <b>$</b> を付けて。',
+        setup: function (b) { o = lookupBoard(b, rng, false); o.names.forEach(function (nm, i) { b.setRaw(o.g.R1 + i, o.NAME, nm); }); b.select(A(o.g.R1, o.PRICE) + ':' + A(o.g.RL, o.PRICE));
+          this.keys = ['type:=xlookup(', 'Left*3', 'type:,' + ab(o.m.R1, o.m.C0 + 1, o.m.RL, o.m.C0 + 1) + ',' + ab(o.m.R1, o.m.CL, o.m.RL, o.m.CL) + ')', 'Ctrl+Enter']; },
+        goal: function (b) { return ready(b) && colOk(b, o.PRICE, o.g.R1, o.prices); } }); }
+    ]
+  });
+  item({
+    id: 'fn.indexmatch', level: 8, title: 'INDEX + MATCH（どの Excel でも動く検索）', keys: ['type:=INDEX(持ってくる列, MATCH(探す値, 探す列, 0))'], mouse: 24, loose: true,
+    what: 'MATCH で「何番目にあるか」を調べ、INDEX で「その番目の値」を取り出す。2 つを組み合わせて検索にする。',
+    when: '探す列が左端にない表を、古い Excel でも動く形で引きたいとき。人が作った財務モデルでよく見かけるので、読めるようにしておく。',
+    tip: 'MATCH の最後の 0 は「完全に一致」。カッコが二重になるので、最後は )) で閉じる。',
+    variants: [
+      function (rng) { var o; return M({ prompt: '一番上の注文の<b>商品名</b>を引いてきて。古い Excel でも動くように <b>INDEX と MATCH</b> で。',
+        setup: function (b) { o = lookupBoard(b, rng, false); b.select(A(o.g.R1, o.NAME)); this.ghost = A(o.g.R1, o.NAME);
+          this.keys = ['type:=index(' + lr(o.m.R1, o.m.C0, o.m.RL, o.m.C0) + ',match(', 'Left*2', 'type:,' + lr(o.m.R1, o.m.C0 + 1, o.m.RL, o.m.C0 + 1) + ',0))', 'Enter']; },
+        goal: function (b) { return ready(b) && cellOk(b, o.g.R1, o.NAME, o.names[0]); } }); }
+    ]
+  });
+  item({
+    id: 'fn.round', level: 8, title: 'ROUND（四捨五入・切り捨て）', keys: ['type:=ROUND(数値, 桁数)'], mouse: 12, loose: true,
+    what: '数値を指定した桁で丸める。桁数 0 で整数、-2 で百の位まで。ROUNDDOWN は切り捨て、ROUNDUP は切り上げ。',
+    when: '円を千円・百万円単位に直すとき、端数を落とすとき。見た目だけ変える「表示形式」と違い、値そのものが丸まる。',
+    tip: '表示形式で桁を隠しただけの数字は、合計したときに端数がずれて見える。資料の数字を合わせたいときは ROUND で値を丸める。',
+    variants: [
+      function (rng) { var g, d, T; return M({ prompt: '一番上の金額（円）を<b>千円単位に四捨五入</b>して。',
+        setup: function (b) { d = costs(rng, rng.int(4, 6)).map(function (r, i) { return i ? [r[0], r[1] * 1000 + rng.int(1, 999)] : r; }); g = put(b, d, origin(rng)); b.fmtRange(g.nums, { nf: 'comma' }); b.sh.colW[g.CL] = 96; T = g.CL + 1; head(b, g.R0, T, '千円'); b.fmtRange(A(g.R1, T) + ':' + A(g.RL, T), { nf: 'comma' }); b.select(A(g.R1, T)); this.ghost = A(g.R1, T);
+          this.keys = ['type:=round(', 'Left', 'type:/1000,0)', 'Enter']; },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, Math.round(d[1][1] / 1000)); } }); },
+      function (rng) { var g, d, T; return M({ prompt: '一番上の金額の <b>100 円未満を切り捨て</b>て。',
+        setup: function (b) { d = costs(rng, rng.int(4, 6)).map(function (r, i) { return i ? [r[0], r[1] * 10 + rng.int(1, 99)] : r; }); g = put(b, d, origin(rng)); b.fmtRange(g.nums, { nf: 'comma' }); T = g.CL + 1; head(b, g.R0, T, '切り捨て'); b.fmtRange(A(g.R1, T) + ':' + A(g.RL, T), { nf: 'comma' }); b.select(A(g.R1, T)); this.ghost = A(g.R1, T);
+          this.keys = ['type:=rounddown(', 'Left', 'type:,-2)', 'Enter']; },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, Math.floor(d[1][1] / 100) * 100); } }); }
+    ]
+  });
+  item({
+    id: 'fn.concat', level: 8, title: '& で文字をつなぐ', keys: ['type:=A1&"-"&B1'], mouse: 12, loose: true,
+    what: '& でセルの中身や文字をつなげて、1 つの文字列にする。',
+    when: '地域コードと店舗番号から管理コードを作る、検索用のキーを作る（VLOOKUP の前準備）など。',
+    tip: 'あいだに入れる文字は "-" のように二重引用符で囲む。数字も文字としてつながる。',
+    variants: [
+      function (rng) { var g, d, T; return M({ prompt: '一番上の行の<b>管理コード</b>を作って。地域コードと店舗No を <b>-（ハイフン）</b>でつなぐ。（例：E-101）', keys: ['type:=', 'Left*2', 'type:&"-"&', 'Left', 'Enter'],
+        setup: function (b) { var n = rng.int(4, 6), rows = [['地域コード', '店舗No']]; for (var i = 0; i < n; i++) rows.push([rng.pick(['E', 'W', 'N', 'S']), rng.int(101, 199)]); d = rows; g = put(b, d, origin(rng)); b.sh.colW[g.C0] = 96; T = g.CL + 1; head(b, g.R0, T, '管理コード'); b.sh.colW[T] = 96; b.select(A(g.R1, T)); this.ghost = A(g.R1, T); },
+        goal: function (b) { return ready(b) && cellOk(b, g.R1, T, d[1][0] + '-' + d[1][1]); } }); }
+    ]
+  });
+
   // ---------- ミッション生成 ----------
   var byId = {};
   ITEMS.forEach(function (it, i) { it.app = 'excel'; it.order = i; byId[it.id] = it; });
@@ -841,6 +1076,7 @@
     var b = new XL.Book();
     b.fileName = m.file;
     m.setup(b);
+    if (m.par === undefined) m.par = KEYS.strokes(m.keys);      // 関数の課題は、手本の打鍵数を目安にする
     b.undoStack = b.undoStack || [];
     b.toast = null;
     m.book = b;

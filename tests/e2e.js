@@ -142,6 +142,17 @@ function combo(ev) {
   ok(await screen() === 'result', 'F9 → Q で結果へ');
   await page.keyboard.press('Enter');
 
+  // 4b) 「関数を先に覚える」にすると、新しい技が Lv8 から出る
+  await fresh(0);
+  await page.evaluate(() => { DOJO.store.state.settings.focus = 8; DOJO.show('home'); });
+  ok(await page.evaluate(() => !!document.querySelector('.road .pri')), 'ホームの道のりに「先に覚える」の印が出る');
+  await page.keyboard.press('d'); await inSession();
+  ok(await cur('c.it.level') === 8 && await cur('c.task.mode') === 'lesson', '優先レベル（関数）の技が最初に出る');
+  await solve(); await next(); await solve(); await next();
+  ok(await ev('s.results.every(function (x) { return EXCEL.byId[x.id].level === 8; })'), '続きも優先レベルから出る');
+  ok(await ev("s.results.filter(function (x) { return x.grade === 'intro'; }).length") >= 1, '関数の手ほどきをクリアできる');
+  await page.keyboard.press('F9'); await page.keyboard.press('h');
+
   // 5) 復習だけ
   await fresh(8);
   await page.keyboard.press('r'); await inSession();

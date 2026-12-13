@@ -123,7 +123,7 @@
     var need = n < MIN_POOL ? 'あと ' + (MIN_POOL - n) + ' つ覚えると使えます' : '';
     var road = LEVELS.map(function (l) {
       var its = CATALOG.filter(function (it) { return it.level === l.id; }), done = its.filter(function (it) { return store.mastered(it.id); }).length;
-      return '<li data-act="road" data-lv="' + l.id + '"><span class="no">' + l.id + '</span><div><b>' + l.name + '</b><span>' + l.sub + '</span></div>' +
+      return '<li data-act="road" data-lv="' + l.id + '"><span class="no">' + l.id + '</span><div><b>' + l.name + (+S().focus === l.id ? '<i class="pri">先に覚える</i>' : '') + '</b><span>' + l.sub + '</span></div>' +
         '<div class="dots">' + its.map(function (it) { return '<i class="dot ' + store.status(it.id) + '" title="' + esc(it.title) + '"></i>'; }).join('') + '</div><em>' + done + '/' + its.length + '</em></li>';
     }).join('');
     $('#home').innerHTML = '<div class="home">' +
@@ -207,6 +207,12 @@
   }
 
   // ---------- 出題の流れ ----------
+  // 次に出す新しい技。設定で「先に覚えるレベル」を選んでいれば、そのレベルから先に出す
+  function pickNew(skip) {
+    var lock = lockOn(), f = +S().focus || 0;
+    function ok(it) { return it.id !== skip && !store.introduced(it.id) && store.available(it, lock) && !queued(it.id); }
+    return (f && CATALOG.find(function (it) { return it.level === f && ok(it); })) || CATALOG.find(ok);
+  }
   function queued(id, mode) { return app.session.queue.some(function (t) { return t.id === id && (!mode || t.mode === mode); }); }
   // avoid: 間に挟む用の補充のとき、その技自身は選ばない（同じ技が続くのを避ける）
   function refill(s, avoid) {
@@ -220,7 +226,7 @@
     // ② 期限が来ている復習を2つまで → ③ 新しい技を1つ
     store.due(lock).filter(function (it) { return !s.did[it.id] && !queued(it.id); }).slice(0, 2).forEach(function (it) { q.push({ id: it.id, mode: 'review' }); });
     if (s.quota > 0) {
-      var nw = CATALOG.find(function (it) { return !store.introduced(it.id) && store.available(it, lock) && !queued(it.id); });
+      var nw = pickNew(null);
       if (nw) { s.quota--; q.push({ id: nw.id, mode: 'lesson' }); }
     }
     if (q.length > n0) return true;
@@ -270,8 +276,7 @@
   function addNew() {
     var s = app.session, lock = lockOn();
     if (!s || (s.kind !== 'timed' && s.kind !== 'endless' && s.kind !== 'review')) return false;
-    var now = s.cur ? s.cur.it.id : null;
-    var nw = CATALOG.find(function (it) { return it.id !== now && !store.introduced(it.id) && store.available(it, lock) && !queued(it.id); });
+    var nw = pickNew(s.cur ? s.cur.it.id : null);
     if (!nw) { toast('いま出せる新しい技はありません'); return false; }
     s.queue.unshift({ id: nw.id, mode: 'lesson' }); app.bonusNew++;
     if (s.kind === 'review') s.total++;
@@ -338,9 +343,10 @@
     var s = app.session, c = s.cur, it = c.it, m = c.m, mode = c.task.mode, checks = '', help, sp = stepPlan();
     var how = sp && sp.text ? '<div class="how"><b>押し方</b>' + esc(sp.text) + (c.expect.length > 1 ? '<em>' + (c.kstep + 1) + ' / ' + c.expect.length + ' 手目</em>' : '') + '</div>' : '';
     if (m.checks) checks = '<div class="checks">' + m.checks(m.book).map(function (x) { return '<span class="' + (x[1] ? 'ok' : '') + '">' + (x[1] ? '✓ ' : '□ ') + esc(x[0]) + '</span>'; }).join('') + '</div>';
-    if (mode === 'lesson') help = '<div class="help lesson"><div class="ttl"><span>新しい技</span>' + esc(it.title) + '</div><div class="kline">' + keysHTML(m.keys) + '</div><div class="desc">' + esc(it.what) + ' <b>使いどころ：</b>' + esc(it.when) + '</div>' + how + '</div>';
-    else if (c.hinted) help = '<div class="help hint"><div class="ttl"><span>' + (mode === 'test' ? '答え（不正解扱い）' : mode === 'attack' ? 'ヒント（+' + HINT_PENALTY / 1000 + '秒）' : 'ヒント') + '</span>' + esc(it.title) + '</div><div class="kline">' + keysHTML(m.keys) + '</div><div class="desc">' + esc(it.what) + '</div>' + how + '</div>';
-    else help = '<div class="help"><div class="par">最短 <b>' + m.par + '</b> 手<i></i>いま <b class="' + (c.strokes > m.par ? 'over' : '') + '">' + c.strokes + '</b> 手</div>' +
+    var long = c.expect.length > 10 ? ' long' : '';
+    if (mode === 'lesson') help = '<div class="help lesson' + long + '"><div class="ttl"><span>新しい技</span>' + esc(it.title) + '</div><div class="kline">' + keysHTML(m.keys) + '</div><div class="desc">' + esc(it.what) + ' <b>使いどころ：</b>' + esc(it.when) + '</div>' + how + '</div>';
+    else if (c.hinted) help = '<div class="help hint' + long + '"><div class="ttl"><span>' + (mode === 'test' ? '答え（不正解扱い）' : mode === 'attack' ? 'ヒント（+' + HINT_PENALTY / 1000 + '秒）' : 'ヒント') + '</span>' + esc(it.title) + '</div><div class="kline">' + keysHTML(m.keys) + '</div><div class="desc">' + esc(it.what) + '</div>' + how + '</div>';
+    else help = '<div class="help"><div class="par">' + (it.loose ? '目安' : '最短') + ' <b>' + m.par + '</b> 手<i></i>いま <b class="' + (c.strokes > m.par && !it.loose ? 'over' : '') + '">' + c.strokes + '</b> 手</div>' +
       '<div class="desc">' + (mode === 'test' ? 'テスト中。<kbd>F1</kbd> で答えを見ると不正解になります。' : mode === 'attack' ? '<kbd>F1</kbd> のヒントは +' + HINT_PENALTY / 1000 + ' 秒。' : 'わからなければ <kbd>F1</kbd> でヒント。') + ' 盤面を戻すなら <kbd>Shift</kbd><span class="plus">+</span><kbd>F1</kbd></div></div>';
     $('#brief').innerHTML = '<div class="memo"><div class="who">' + esc(m.who) + 'より</div><div class="prompt">' + m.prompt + '</div>' + checks + '</div>' + help;
   }
@@ -366,12 +372,12 @@
     renderSession(false);
     try { ok = c.m.goal(c.m.book); } catch (e) { ok = false; }
     if (ok) success();
-    else if (c.strokes > c.m.par * 3 + 8) resetMission(true);
+    else if (c.strokes > (c.it.loose ? c.m.par * 4 + 40 : c.m.par * 3 + 8)) resetMission(true);
   }
   function success() {
     var s = app.session, c = s.cur, it = c.it, mode = c.task.mode, ms = performance.now() - c.shownAt;
     c.done = true;
-    var grade = mode === 'lesson' ? 'intro' : c.hinted ? 'again' : (c.strokes <= c.m.par && c.resets === 0) ? 'good' : 'hard';
+    var grade = mode === 'lesson' ? 'intro' : c.hinted ? 'again' : ((c.strokes <= c.m.par || it.loose) && c.resets === 0) ? 'good' : 'hard';   // 関数（loose）は打ち方が自由なので、手数では減点しない
     var fast = grade === 'good' && ms < 1500 + c.m.par * 900;
     if (grade === 'good') { s.combo++; s.maxCombo = Math.max(s.maxCombo, s.combo); } else if (grade !== 'intro') s.combo = 0;
     var xp = grade === 'good' ? Math.round(10 * Math.min(2, 1 + (s.combo - 1) * 0.1)) + (fast ? 5 : 0) : grade === 'hard' ? 5 : grade === 'intro' ? 4 : 2;
@@ -386,7 +392,7 @@
     sound(grade, { combo: s.combo });
     var fb = $('#feedback'), sec = (ms / 1000).toFixed(1), h, wait;
     if (mode === 'attack') { h = '<div class="g">' + (grade === 'good' ? 'クリア' : grade === 'hard' ? '遠回り' : 'ヒント使用') + '</div><div class="d"><b>' + sec + ' 秒</b>' + (c.hinted ? ' ＋' + HINT_PENALTY / 1000 + ' 秒' : '') + '</div>'; wait = 380; }
-    else if (grade === 'good') { h = '<div class="g stamp">' + (mode === 'test' ? '正解' : 'PERFECT') + '</div><div class="d"><b>' + sec + ' 秒</b> ・ ' + c.strokes + ' 手' + (fast ? ' ・ 速い' : '') + '（マウスだと 約 ' + it.mouse + ' 秒）</div>'; wait = 780; }
+    else if (grade === 'good') { h = '<div class="g stamp">' + (mode === 'test' ? '正解' : 'PERFECT') + '</div><div class="d"><b>' + sec + ' 秒</b> ・ ' + c.strokes + ' 手' + (fast ? ' ・ 速い' : '') + '（マウスだと 約 ' + it.mouse + ' 秒）</div>' + (it.loose && mode !== 'test' ? '<div class="best">手本　' + keysHTML(c.m.keys) + '</div>' : ''); wait = it.loose && mode !== 'test' ? 2600 : 780; }
     else if (grade === 'hard') { h = '<div class="g">' + (mode === 'test' ? '正解（遠回り）' : 'クリア') + '</div><div class="d">' + (c.resets ? 'やり直しあり' : '<b>' + c.strokes + ' 手</b>かかった（最短 ' + c.m.par + ' 手）') + (mode === 'test' ? '' : '。あとでもう一度出ます') + '</div><div class="best">最短の押し方　' + keysHTML(c.m.keys) + '</div>'; wait = 3200; }
     else if (grade === 'again') { h = '<div class="g">' + (mode === 'test' ? '不正解' : 'クリア（ヒントあり）') + '</div><div class="d">' + (mode === 'test' ? '答えを見たので不正解扱いです' : '少しあとで、何も見ずにもう一度出ます') + '</div><div class="best">' + keysHTML(c.m.keys) + '</div>'; wait = 3200; }
     else { h = '<div class="g">覚えた！</div><div class="d">少しあとで、ヒントなしでもう一度出ます</div>' + (it.tip ? '<div class="best">メモ：' + esc(it.tip) + '</div>' : ''); wait = it.tip ? 3400 : 1500; }
@@ -451,6 +457,7 @@
   // ---------- セッション中のキー ----------
   function sameKey(ev, ex) {
     if (!ex || ex.altTap || !!ev.ctrl !== !!ex.ctrl || !!ev.alt !== !!ex.alt) return false;
+    if (!ev.ctrl && !ev.alt && ex.key && ex.key.length === 1 && ev.key && ev.key.length === 1) return ex.key.toLowerCase() === ev.key.toLowerCase();   // 文字は、出た文字で比べる（配列の設定がずれていても合う）
     if (ex.code) return ex.code === ev.code && (!!ex.shift === !!ev.shift || (!ev.ctrl && !ev.alt && /^Key/.test(ex.code)));
     return ex.key === ev.key;
   }
@@ -549,6 +556,8 @@
       '<div class="hint">期限を変えると、その日を起点にペースを引き直します。</div>' +
       '<label for="set-layout">キーボード配列</label><div><select id="set-layout">' + opt('jis', '日本語配列（JIS）', st.layout) + opt('us', '英語配列（US）', st.layout) + '</select></div>' +
       '<div class="hint">＋ や ＆ などの記号キーの場所が変わるため、ヒントの表示を合わせます。</div>' +
+      '<label for="set-focus">新しい技の順番</label><div><select id="set-focus">' + opt(0, 'Lv1 から順番に', st.focus || 0) + LEVELS.map(function (l) { return opt(l.id, 'Lv' + l.id + ' ' + l.name + ' を先に覚える', st.focus || 0); }).join('') + '</select></div>' +
+      '<div class="hint">たとえば「関数を先に」。選んだレベルの技を出し終えたら、残りを Lv1 から順番に出します。</div>' +
       '<label for="set-kbd">キーボード図</label><div class="btns"><select id="set-kbd">' + opt('hint', '新しい技とヒントのときだけ表示', st.kbd) + opt('always', 'いつも表示', st.kbd) + opt('off', '表示しない', st.kbd) + '</select>' +
       '<select id="set-model">' + opt('full', '外付けキーボード（Home などが独立）', st.kbdModel) + opt('laptop', 'ノートPC（Fn＋矢印で Home など・仮）', st.kbdModel) + '</select></div>' +
       '<div class="hint">押す場所と、左右どちらの手で押すかを図で示します。</div>' +
@@ -561,6 +570,7 @@
     function on(id, fn) { $(id).addEventListener('change', function (e) { fn(e.target.value); store.save(); }); }
     $('#set-deadline').addEventListener('change', function (e) { store.setDeadline(e.target.value || null); toast('期限を更新しました'); });
     on('#set-layout', function (v) { st.layout = v; });
+    on('#set-focus', function (v) { st.focus = +v; });
     on('#set-kbd', function (v) { st.kbd = v; });
     on('#set-model', function (v) { st.kbdModel = v; });
     on('#set-sound', function (v) { st.sound = v === '1'; });

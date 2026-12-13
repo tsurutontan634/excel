@@ -45,24 +45,65 @@
       if ((m = /^\s+/.exec(rest))) { i += m[0].length; continue; }
       if ((m = /^\d+(\.\d+)?/.exec(rest))) { out.push({ t: 'num', v: parseFloat(m[0]) }); i += m[0].length; continue; }
       if ((m = /^\$?[A-Za-z]{1,3}\$?\d+(?![A-Za-z0-9(])/.exec(rest))) { var p = parseA1(m[0]); out.push({ t: 'ref', r: p.r, c: p.c }); i += m[0].length; continue; }
-      if ((m = /^[A-Za-z][A-Za-z0-9]*/.exec(rest))) { out.push({ t: 'id', v: m[0].toUpperCase() }); i += m[0].length; continue; }
-      if ((m = /^"([^"]*)"/.exec(rest))) { out.push({ t: 'str', v: m[1] }); i += m[0].length; continue; }
-      if ('+-*/^(),:%'.indexOf(rest[0]) >= 0) { out.push({ t: 'op', v: rest[0] }); i++; continue; }
+      if ((m = /^\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})(?![A-Za-z0-9(])/.exec(rest))) { out.push({ t: 'cols', c1: colNum(m[1]), c2: colNum(m[2]) }); i += m[0].length; continue; }   // 列まるごと（A:A）
+      if ((m = /^[A-Za-z][A-Za-z0-9.]*/.exec(rest))) { out.push({ t: 'id', v: m[0].toUpperCase() }); i += m[0].length; continue; }
+      if ((m = /^"((?:[^"]|"")*)"/.exec(rest))) { out.push({ t: 'str', v: m[1].replace(/""/g, '"') }); i += m[0].length; continue; }
+      if ((m = /^(<>|<=|>=)/.exec(rest))) { out.push({ t: 'op', v: m[0] }); i += 2; continue; }
+      if ('+-*/^(),:%&=<>'.indexOf(rest[0]) >= 0) { out.push({ t: 'op', v: rest[0] }); i++; continue; }
       if (rest.slice(0, 5) === '#REF!') throw new FErr('#REF!');
       throw new FErr('#NAME?');
     }
     return out;
   }
+  // 小数の四捨五入・切り上げ・切り捨て（Excel と同じく 0 から遠ざかる／近づく向き）
+  function roundTo(x, digits, mode) {
+    var sg = x < 0 ? -1 : 1, a = parseFloat(Math.abs(x).toPrecision(12)), d = Math.trunc(digits), sh = Number(a + 'e' + d), n;
+    if (isNaN(sh)) sh = a * Math.pow(10, d);
+    n = mode === 'up' ? Math.ceil(sh) : mode === 'down' ? Math.floor(sh) : Math.round(sh);
+    var r = Number(n + 'e' + (-d)); if (isNaN(r)) r = n / Math.pow(10, d);
+    return sg * r;
+  }
 
+  // getVal(r, c) でセルの値を引く。getVal.maxR は「列まるごと」参照で読む最後の行
   function evalFormula(src, getVal) {
     var tk = tokenize(src.replace(/^=/, '')), pos = 0;
+    var CMP = { '=': 1, '<>': 1, '<': 1, '>': 1, '<=': 1, '>=': 1 };
     function peek(v) { var t = tk[pos]; return t && t.t === 'op' && t.v === v; }
     function num(x) {
       if (x === '' || x === null || x === undefined) return 0;
       if (typeof x === 'number') return x;
+      if (typeof x === 'boolean') return x ? 1 : 0;
       if (Array.isArray(x)) throw new FErr('#VALUE!');
       var n = Number(x); if (isNaN(n)) throw new FErr('#VALUE!'); return n;
     }
+    function str(x) {
+      if (Array.isArray(x)) throw new FErr('#VALUE!');
+      if (typeof x === 'boolean') return x ? 'TRUE' : 'FALSE';
+      if (typeof x === 'number') return fmtGeneral(x);
+      return x === null || x === undefined ? '' : String(x);
+    }
+    function truthy(x) {
+      if (typeof x === 'boolean') return x;
+      if (typeof x === 'number') return x !== 0;
+      if (x === '' || x === null || x === undefined) return false;
+      if (typeof x === 'string') { var u = x.toUpperCase(); if (u === 'TRUE') return true; if (u === 'FALSE') return false; }
+      throw new FErr('#VALUE!');
+    }
+    var RANK = { number: 0, string: 1, boolean: 2 };
+    function blank(a, b) { return (a === '' || a === null || a === undefined) ? (typeof b === 'number' ? 0 : typeof b === 'boolean' ? false : '') : a; }
+    function eq(a, b) { a = blank(a, b); b = blank(b, a); if (typeof a === 'string' && typeof b === 'string') return a.toLowerCase() === b.toLowerCase(); return a === b; }
+    function lt(a, b) { a = blank(a, b); b = blank(b, a); if (typeof a !== typeof b) return RANK[typeof a] < RANK[typeof b]; return typeof a === 'string' ? a.toLowerCase() < b.toLowerCase() : a < b; }
+    function one(x) { if (Array.isArray(x)) throw new FErr('#VALUE!'); return x; }
+
+    function cmp() {
+      var v = concat();
+      while (tk[pos] && tk[pos].t === 'op' && CMP[tk[pos].v]) {
+        var o = tk[pos++].v, w = one(concat()); v = one(v);
+        v = o === '=' ? eq(v, w) : o === '<>' ? !eq(v, w) : o === '<' ? lt(v, w) : o === '>' ? lt(w, v) : o === '<=' ? !lt(w, v) : !lt(v, w);
+      }
+      return v;
+    }
+    function concat() { var v = expr(); while (peek('&')) { pos++; v = str(v) + str(expr()); } return v; }
     function expr() { var v = term(); while (peek('+') || peek('-')) { var o = tk[pos++].v, w = term(); v = o === '+' ? num(v) + num(w) : num(v) - num(w); } return v; }
     function term() {
       var v = power();
@@ -75,51 +116,207 @@
     function power() { var v = unary(); if (peek('^')) { pos++; v = Math.pow(num(v), num(unary())); } return v; }
     function unary() { if (peek('-')) { pos++; return -num(unary()); } if (peek('+')) { pos++; return num(unary()); } return postfix(); }
     function postfix() { var v = primary(); while (peek('%')) { pos++; v = num(v) / 100; } return v; }
+    function range(r1, c1, r2, c2) {
+      var arr = [], t;
+      if (r1 > r2) { t = r1; r1 = r2; r2 = t; } if (c1 > c2) { t = c1; c1 = c2; c2 = t; }
+      if ((r2 - r1 + 1) * (c2 - c1 + 1) > 20000) throw new FErr('#VALUE!');
+      for (var r = r1; r <= r2; r++) for (var c = c1; c <= c2; c++) arr.push(getVal(r, c));
+      arr.rows = r2 - r1 + 1; arr.cols = c2 - c1 + 1;
+      return arr;
+    }
+    // 引数を「トークンの区間」として切り出す（IF や IFERROR は、使わない側を計算しないため）
+    function argSpans() {
+      var depth = 0, start = pos, out = [], i = pos;
+      for (; i < tk.length; i++) {
+        var t = tk[i]; if (t.t !== 'op') continue;
+        if (t.v === '(') depth++;
+        else if (t.v === ')') { if (depth === 0) break; depth--; }
+        else if (t.v === ',' && depth === 0) { out.push([start, i]); start = i + 1; }
+      }
+      if (i >= tk.length) throw new FErr('#VALUE!');
+      if (i > start || out.length) out.push([start, i]);
+      pos = i + 1;
+      return out;
+    }
+    function evalSpan(sp) {
+      if (!sp) return undefined;
+      if (sp[0] === sp[1]) return '';                 // 省略された引数
+      var save = pos, v; pos = sp[0];
+      try { v = cmp(); if (pos !== sp[1]) throw new FErr('#VALUE!'); } finally { pos = save; }
+      return v;
+    }
     function primary() {
       var t = tk[pos++];
       if (!t) throw new FErr('#VALUE!');
       if (t.t === 'num' || t.t === 'str') return t.v;
+      if (t.t === 'cols') return range(1, t.c1, Math.max(1, getVal.maxR || 200), t.c2);
       if (t.t === 'ref') {
         if (peek(':')) {
           pos++; var e = tk[pos++]; if (!e || e.t !== 'ref') throw new FErr('#VALUE!');
-          var arr = [], r1 = Math.min(t.r, e.r), r2 = Math.max(t.r, e.r), c1 = Math.min(t.c, e.c), c2 = Math.max(t.c, e.c);
-          if ((r2 - r1 + 1) * (c2 - c1 + 1) > 20000) throw new FErr('#VALUE!');
-          for (var r = r1; r <= r2; r++) for (var c = c1; c <= c2; c++) arr.push(getVal(r, c));
-          return arr;
+          return range(t.r, t.c, e.r, e.c);
         }
         return getVal(t.r, t.c);
       }
       if (t.t === 'id') {
-        if (!peek('(')) throw new FErr('#NAME?');
-        pos++; var args = [];
-        if (!peek(')')) { args.push(expr()); while (peek(',')) { pos++; args.push(expr()); } }
-        if (!peek(')')) throw new FErr('#VALUE!');
+        if (!peek('(')) { if (t.v === 'TRUE') return true; if (t.v === 'FALSE') return false; throw new FErr('#NAME?'); }
         pos++;
-        return callFn(t.v, args);
+        return callFn(t.v, argSpans());
       }
-      if (t.t === 'op' && t.v === '(') { var v = expr(); if (!peek(')')) throw new FErr('#VALUE!'); pos++; return v; }
+      if (t.t === 'op' && t.v === '(') { var v = cmp(); if (!peek(')')) throw new FErr('#VALUE!'); pos++; return v; }
       throw new FErr('#VALUE!');
     }
+    function arr(x) { if (Array.isArray(x)) return x; var a = [x]; a.rows = 1; a.cols = 1; return a; }
     function flat(args) { var o = []; args.forEach(function (a) { if (Array.isArray(a)) a.forEach(function (x) { o.push(x); }); else o.push(a); }); return o; }
     function nums(args) { return flat(args).filter(function (x) { return typeof x === 'number'; }); }
-    function callFn(name, args) {
-      var n = nums(args);
+    function sum(a) { return a.reduce(function (p, q) { return p + q; }, 0); }
+    // SUMIF などの条件（">=100" "<>0" "東京" "A*" やセルの値）
+    function criterion(c) {
+      c = one(c);
+      var op = '=', operand = c, wild = null;
+      if (typeof c === 'string') {
+        var m = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(c); if (m[1]) op = m[1]; operand = m[2];
+        if (operand !== '' && !isNaN(Number(operand))) operand = Number(operand);
+        else if (/[*?]/.test(operand)) wild = new RegExp('^' + operand.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
+      }
+      return function (x) {
+        if (typeof operand === 'number') {
+          if (typeof x !== 'number') return op === '<>';
+          return op === '=' ? x === operand : op === '<>' ? x !== operand : op === '<' ? x < operand : op === '>' ? x > operand : op === '<=' ? x <= operand : x >= operand;
+        }
+        if (typeof operand === 'boolean') return (x === operand) === (op !== '<>');
+        var empty = x === '' || x === null || x === undefined, sx = empty ? '' : str(x), hit;
+        if (op === '=' || op === '<>') { hit = wild ? wild.test(sx) : sx.toLowerCase() === operand.toLowerCase(); return op === '=' ? hit : !hit; }
+        if (typeof x !== 'string') return false;
+        var a = sx.toLowerCase(), b = operand.toLowerCase();
+        return op === '<' ? a < b : op === '>' ? a > b : op === '<=' ? a <= b : a >= b;
+      };
+    }
+    // 条件の組（範囲, 条件, 範囲, 条件…）に全部あてはまる位置の一覧
+    function hits(pairs, n) {
+      if (!pairs.length || pairs.length % 2) throw new FErr('#VALUE!');
+      var keep = [], k, i;
+      for (i = 0; i < n; i++) keep.push(true);
+      for (k = 0; k < pairs.length; k += 2) {
+        var rg = arr(pairs[k]), test = criterion(pairs[k + 1]);
+        if (rg.length !== n) throw new FErr('#VALUE!');
+        for (i = 0; i < n; i++) if (keep[i] && !test(rg[i])) keep[i] = false;
+      }
+      var out = []; for (i = 0; i < n; i++) if (keep[i]) out.push(i);
+      return out;
+    }
+    function lookupIndex(v, list, mode) {      // mode 0: 完全一致 / 1: 以下で最大（昇順） / -1: 以上で最小（降順）
+      var i, best = -1;
+      if (mode === 0) { for (i = 0; i < list.length; i++) if (list[i] !== '' && typeof list[i] === typeof v && eq(list[i], v)) return i; return -1; }
+      for (i = 0; i < list.length; i++) {
+        if (list[i] === '' || typeof list[i] !== typeof v) continue;
+        if (mode === 1 ? !lt(v, list[i]) : !lt(list[i], v)) best = i; else break;
+      }
+      return best;
+    }
+    function callFn(name, sp) {
+      var a, i;
+      // --- 使わない側を計算しないもの ---
+      if (name === 'IF') { if (sp.length < 2 || sp.length > 3) throw new FErr('#VALUE!'); return truthy(one(evalSpan(sp[0]))) ? evalSpan(sp[1]) : (sp[2] ? evalSpan(sp[2]) : false); }
+      if (name === 'IFS') { for (i = 0; i + 1 < sp.length; i += 2) if (truthy(one(evalSpan(sp[i])))) return evalSpan(sp[i + 1]); throw new FErr('#N/A'); }
+      if (name === 'IFERROR' || name === 'IFNA') {
+        if (sp.length !== 2) throw new FErr('#VALUE!');
+        try { return one(evalSpan(sp[0])); } catch (e) { if (e instanceof FErr && (name === 'IFERROR' || e.code === '#N/A')) return evalSpan(sp[1]); throw e; }
+      }
+      if (name === 'ISERROR') { try { evalSpan(sp[0]); return false; } catch (e2) { if (e2 instanceof FErr) return true; throw e2; } }
+      a = sp.map(evalSpan);
+      var n = nums(a), x, k, list, d;
       switch (name) {
-        case 'SUM': return n.reduce(function (a, b) { return a + b; }, 0);
-        case 'AVERAGE': if (!n.length) throw new FErr('#DIV/0!'); return n.reduce(function (a, b) { return a + b; }, 0) / n.length;
+        case 'SUM': return sum(n);
+        case 'AVERAGE': if (!n.length) throw new FErr('#DIV/0!'); return sum(n) / n.length;
         case 'MAX': return n.length ? Math.max.apply(null, n) : 0;
         case 'MIN': return n.length ? Math.min.apply(null, n) : 0;
         case 'COUNT': return n.length;
-        case 'ROUND': var d = Math.pow(10, num(args[1] || 0)); return Math.round(num(args[0]) * d) / d;
+        case 'COUNTA': return flat(a).filter(function (q) { return q !== '' && q !== null && q !== undefined; }).length;
+        case 'COUNTBLANK': return flat(a).filter(function (q) { return q === '' || q === null || q === undefined; }).length;
+        case 'MEDIAN': if (!n.length) throw new FErr('#NUM!'); n.sort(function (p, q) { return p - q; }); return n.length % 2 ? n[(n.length - 1) / 2] : (n[n.length / 2 - 1] + n[n.length / 2]) / 2;
+        case 'LARGE': case 'SMALL': list = nums([a[0]]).sort(function (p, q) { return name === 'LARGE' ? q - p : p - q; }); k = num(a[1]); if (k < 1 || k > list.length) throw new FErr('#NUM!'); return list[Math.floor(k) - 1];
+        case 'RANK': case 'RANK.EQ': x = num(a[0]); list = nums([a[1]]); if (list.indexOf(x) < 0) throw new FErr('#N/A'); return 1 + list.filter(function (q) { return a[2] !== undefined && truthy(a[2]) ? q < x : q > x; }).length;
+        case 'ROUND': return roundTo(num(a[0]), num(a[1]), 'round');
+        case 'ROUNDUP': return roundTo(num(a[0]), num(a[1]), 'up');
+        case 'ROUNDDOWN': return roundTo(num(a[0]), num(a[1]), 'down');
+        case 'INT': return Math.floor(num(a[0]));
+        case 'ABS': return Math.abs(num(a[0]));
+        case 'MOD': if (num(a[1]) === 0) throw new FErr('#DIV/0!'); return num(a[0]) - num(a[1]) * Math.floor(num(a[0]) / num(a[1]));
+        case 'SQRT': if (num(a[0]) < 0) throw new FErr('#NUM!'); return Math.sqrt(num(a[0]));
+        case 'POWER': return Math.pow(num(a[0]), num(a[1]));
+        case 'AND': case 'OR': list = flat(a).filter(function (q) { return q !== '' && typeof q !== 'string'; }); if (!list.length) throw new FErr('#VALUE!'); return name === 'AND' ? list.every(truthy) : list.some(truthy);
+        case 'NOT': return !truthy(one(a[0]));
+        case 'ISBLANK': return a[0] === '' || a[0] === null || a[0] === undefined;
+        case 'ISNUMBER': return typeof a[0] === 'number';
+        case 'ISTEXT': return typeof a[0] === 'string' && a[0] !== '';
+        case 'SUMIF': case 'AVERAGEIF':
+          list = arr(a[0]); x = a[2] === undefined || a[2] === '' ? list : arr(a[2]);
+          k = hits([list, a[1]], list.length).map(function (q) { return x[q]; }).filter(function (q) { return typeof q === 'number'; });
+          if (name === 'SUMIF') return sum(k); if (!k.length) throw new FErr('#DIV/0!'); return sum(k) / k.length;
+        case 'SUMIFS': case 'AVERAGEIFS':
+          x = arr(a[0]); k = hits(a.slice(1), x.length).map(function (q) { return x[q]; }).filter(function (q) { return typeof q === 'number'; });
+          if (name === 'SUMIFS') return sum(k); if (!k.length) throw new FErr('#DIV/0!'); return sum(k) / k.length;
+        case 'COUNTIF': list = arr(a[0]); return hits([list, a[1]], list.length).length;
+        case 'COUNTIFS': return hits(a, arr(a[0]).length).length;
+        case 'SUMPRODUCT':
+          list = a.map(arr); for (i = 1; i < list.length; i++) if (list[i].length !== list[0].length) throw new FErr('#VALUE!');
+          for (x = 0, i = 0; i < list[0].length; i++) { for (d = 1, k = 0; k < list.length; k++) d *= typeof list[k][i] === 'number' ? list[k][i] : 0; x += d; }
+          return x;
+        case 'VLOOKUP': case 'HLOOKUP':
+          if (a.length < 3) throw new FErr('#VALUE!');
+          list = arr(a[1]); k = Math.floor(num(a[2])); var V = name === 'VLOOKUP', span = V ? list.cols : list.rows, len = V ? list.rows : list.cols, keys = [];
+          if (k < 1) throw new FErr('#VALUE!'); if (k > span) throw new FErr('#REF!');
+          for (i = 0; i < len; i++) keys.push(V ? list[i * list.cols] : list[i]);
+          i = lookupIndex(one(a[0]), keys, a[3] === undefined || truthy(one(a[3])) ? 1 : 0);
+          if (i < 0) throw new FErr('#N/A');
+          return V ? list[i * list.cols + k - 1] : list[(k - 1) * list.cols + i];
+        case 'XLOOKUP':
+          if (a.length < 3) throw new FErr('#VALUE!');
+          list = arr(a[1]); x = arr(a[2]); if (list.length !== x.length) throw new FErr('#VALUE!');
+          i = lookupIndex(one(a[0]), list, a[4] === undefined || a[4] === '' ? 0 : num(a[4]) === -1 ? 1 : num(a[4]) === 1 ? -1 : 0);
+          if (i < 0) { if (a[3] !== undefined && sp[3][0] !== sp[3][1]) return a[3]; throw new FErr('#N/A'); }
+          return x[i];
+        case 'MATCH':
+          list = arr(a[1]); if (list.rows > 1 && list.cols > 1) throw new FErr('#N/A');
+          i = lookupIndex(one(a[0]), list, a[2] === undefined || a[2] === '' ? 1 : num(a[2]) > 0 ? 1 : num(a[2]) < 0 ? -1 : 0);
+          if (i < 0) throw new FErr('#N/A'); return i + 1;
+        case 'INDEX':
+          list = arr(a[0]); var ir = Math.floor(num(a[1])), ic = a[2] === undefined || a[2] === '' ? 0 : Math.floor(num(a[2]));
+          if (list.rows === 1 && !ic) { ic = ir; ir = 1; }
+          if (!ic) ic = 1; if (!ir) ir = 1;
+          if (ir < 1 || ic < 1 || ir > list.rows || ic > list.cols) throw new FErr('#REF!');
+          return list[(ir - 1) * list.cols + ic - 1];
+        case 'LEFT': x = str(a[0]); k = a[1] === undefined ? 1 : num(a[1]); if (k < 0) throw new FErr('#VALUE!'); return x.slice(0, k);
+        case 'RIGHT': x = str(a[0]); k = a[1] === undefined ? 1 : num(a[1]); if (k < 0) throw new FErr('#VALUE!'); return k ? x.slice(-k) : '';
+        case 'MID': x = str(a[0]); k = num(a[1]); if (k < 1 || num(a[2]) < 0) throw new FErr('#VALUE!'); return x.substr(k - 1, num(a[2]));
+        case 'LEN': return str(a[0]).length;
+        case 'TRIM': return str(a[0]).replace(/ +/g, ' ').replace(/^ | $/g, '');
+        case 'UPPER': return str(a[0]).toUpperCase();
+        case 'LOWER': return str(a[0]).toLowerCase();
+        case 'VALUE': return num(typeof a[0] === 'string' ? a[0].replace(/,/g, '') : a[0]);
+        case 'CONCAT': case 'CONCATENATE': return flat(a).map(str).join('');
         default: throw new FErr('#NAME?');
       }
     }
-    var v = expr();
+    var v = cmp();
     if (pos < tk.length) throw new FErr('#VALUE!');
     if (Array.isArray(v)) throw new FErr('#VALUE!');
     return v;
   }
 
+  // 数式を確定するときの整形：文字列の外を大文字にし、閉じ忘れたカッコを補う（本物の Excel と同じ）
+  function tidyFormula(f) {
+    var out = '', inStr = false, depth = 0;
+    for (var i = 0; i < f.length; i++) {
+      var ch = f[i];
+      if (ch === '"') inStr = !inStr;
+      if (!inStr) { if (ch === '(') depth++; else if (ch === ')') depth--; ch = ch.toUpperCase(); }
+      out += ch;
+    }
+    if (inStr) return out;
+    while (depth-- > 0) out += ')';
+    return out;
+  }
   // 相対参照をずらす（コピー・フィル用）
   function shiftFormula(f, dr, dc) {
     return f.replace(REF_RE, function (m, d1, col, d2, row, off, str) {
@@ -167,6 +364,7 @@
   }
   function formatValue(v, fmt) {
     if (v === '' || v === null || v === undefined) return '';
+    if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
     if (typeof v !== 'number') return String(v);
     var nf = (fmt && fmt.nf) || 'general', dec = fmt && fmt.dec;
     if (nf === 'comma') return withComma(v, dec || 0);
@@ -338,7 +536,9 @@
     if (this._cache.has(ck)) { var cv = this._cache.get(ck); if (cv === this._BUSY) return '#CIRC!'; return cv; }
     this._cache.set(ck, this._BUSY);
     var self = this, v;
-    try { v = evalFormula(x.f, function (rr, cc) { var q = self.value(rr, cc, sh); if (typeof q === 'string' && /^#[A-Z0-9\/]+[!?]$/.test(q)) throw new FErr(q); return q; }); }
+    var get = function (rr, cc) { var q = self.value(rr, cc, sh); if (typeof q === 'string' && /^#(N\/A|[A-Z0-9\/]+[!?])$/.test(q)) throw new FErr(q); return q; };
+    get.maxR = sh.used().r;
+    try { v = evalFormula(x.f, get); }
     catch (e) { v = e instanceof FErr ? e.code : '#VALUE!'; }
     if (typeof v === 'number' && !isFinite(v)) v = '#NUM!';
     this._cache.set(ck, v);
@@ -364,7 +564,7 @@
     var x = sh.ensure(r, c);
     delete x.f;
     var t = text.replace(/,/g, '');
-    if (text[0] === '=' && text.length > 1) { x.f = text.indexOf('"') >= 0 ? text : text.toUpperCase(); x.v = ''; }
+    if (text[0] === '=' && text.length > 1) { x.f = tidyFormula(text); x.v = ''; }
     else if (/^-?\d+(\.\d+)?$/.test(t)) x.v = parseFloat(t);
     else if (/^-?\d+(\.\d+)?%$/.test(t)) { x.v = parseFloat(t) / 100; x.fmt = x.fmt || {}; if (!x.fmt.nf || x.fmt.nf === 'general') x.fmt.nf = 'percent'; }
     else x.v = text;
@@ -598,14 +798,41 @@
     if (all) {
       var R2 = Math.min(s.r2, Math.max(sh.used().r, s.r1) + 200), C2 = Math.min(s.c2, Math.max(sh.used().c, s.c1) + 30);
       for (var r = s.r1; r <= R2; r++) for (var c = s.c1; c <= C2; c++) {
-        this.setRaw(r, c, text[0] === '=' ? shiftFormula(text.toUpperCase(), r - s.r, c - s.c) : text);
+        this.setRaw(r, c, text[0] === '=' ? shiftFormula(tidyFormula(text), r - s.r, c - s.c) : text);
       }
     } else this.setRaw(s.r, s.c, text);
     this.mode = 'ready'; this.edit = null; this.clip = null;
     this.afterEntry(all ? 'stay' : how);
   };
+  var POINT_AFTER = '=+-*/^(,:&<>';
+  function refText(r, c, abs) { return (abs === 1 || abs === 3 ? '$' : '') + colName(c) + (abs === 1 || abs === 2 ? '$' : '') + r; }
+  // 入力中の数式で、いま矢印キーを押すと「セルを指す」動きになるか
+  Book.prototype.canPoint = function () {
+    var ed = this.edit;
+    return this.mode === 'enter' && !!ed && ed.text[0] === '=' && ed.caret === ed.text.length && (!!ed.point || POINT_AFTER.indexOf(ed.text[ed.text.length - 1]) >= 0);
+  };
+  Book.prototype.pointText = function () {
+    var p = this.edit.point, a = refText(Math.min(p.ar, p.r), Math.min(p.ac, p.c), p.abs), b = refText(Math.max(p.ar, p.r), Math.max(p.ac, p.c), p.abs);
+    return a === b ? a : a + ':' + b;
+  };
+  Book.prototype.pointMove = function (dr, dc, ctrl, shift) {
+    var ed = this.edit, s = this.sh.sel, p = ed.point, to;
+    if (!p) p = ed.point = { start: ed.text.length, ar: s.r, ac: s.c, r: s.r, c: s.c, abs: 0 };
+    if (ctrl) to = this.edge(p.r, p.c, dr, dc);
+    else to = { r: Math.min(MAXR, Math.max(1, p.r + dr)), c: Math.min(MAXC, Math.max(1, p.c + dc)) };
+    p.r = to.r; p.c = to.c;
+    if (!shift) { p.ar = p.r; p.ac = p.c; }
+    ed.text = ed.text.slice(0, p.start) + this.pointText(); ed.caret = ed.text.length;
+    this.scrollTo(p.r, p.c);
+  };
+  // 指している範囲（画面に点線で出す）。指していなければ null
+  Book.prototype.pointRange = function () {
+    var p = this.edit && this.edit.point;
+    return p ? { r1: Math.min(p.ar, p.r), c1: Math.min(p.ac, p.c), r2: Math.max(p.ar, p.r), c2: Math.max(p.ac, p.c) } : null;
+  };
   Book.prototype.toggleAbs = function () {
     var e = this.edit, re = /\$?[A-Za-z]{1,3}\$?\d+/g, m;
+    if (e.point) { e.point.abs = (e.point.abs + 1) % 4; e.text = e.text.slice(0, e.point.start) + this.pointText(); e.caret = e.text.length; return true; }
     while ((m = re.exec(e.text))) {
       var st = m.index, en = st + m[0].length;
       if (e.caret >= st && e.caret <= en) {
@@ -1054,14 +1281,16 @@
       this.commit(shift ? 'up' : 'down', ctrl); return true;
     }
     if (key === 'Tab') { this.commit(shift ? 'left' : 'right'); return true; }
-    if (key === 'F2') { this.mode = this.mode === 'edit' ? 'enter' : 'edit'; return true; }
+    if (key === 'F2') { this.mode = this.mode === 'edit' ? 'enter' : 'edit'; ed.point = null; return true; }
     if (key === 'F4') { this.toggleAbs(); return true; }
     if (ARROWS[key]) {
+      if (this.canPoint()) { this.pointMove(ARROWS[key][0], ARROWS[key][1], ctrl, shift); return true; }
       if (this.mode === 'enter') { this.commit('stay'); this.move(ARROWS[key][0], ARROWS[key][1], {}); return true; }
       if (key === 'ArrowLeft') ed.caret = Math.max(0, ed.caret - 1);
       if (key === 'ArrowRight') ed.caret = Math.min(ed.text.length, ed.caret + 1);
       return true;
     }
+    ed.point = null;                                   // 矢印以外を押したら、指す動きは終わり（入れた参照は残る）
     if (key === 'Home') { ed.caret = 0; return true; }
     if (key === 'End') { ed.caret = ed.text.length; return true; }
     if (key === 'Backspace') { if (ed.caret > 0) { ed.text = ed.text.slice(0, ed.caret - 1) + ed.text.slice(ed.caret); ed.caret--; } return true; }

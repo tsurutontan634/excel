@@ -74,7 +74,7 @@ Excel のキーボードショートカットを、**再現した Excel の画�
 - 覚えた日の確認 → 1 日後 → 3 日後の復習に続けて成功すると「習得」。失敗すると間隔が縮みます。
 - 期限を過ぎても終わりません。忘れかけた技が戻ってくる復習が続きます。
 
-## 収録内容（51 技・104 場面）
+## 収録内容（63 技・125 場面）
 
 | Lv | テーマ | 例 |
 | --- | --- | --- |
@@ -85,8 +85,19 @@ Excel のキーボードショートカットを、**再現した Excel の画�
 | 5 | Alt リボン操作 | `Alt`→`H`→`O`→`I`（列幅の自動調整）など |
 | 6 | 数式と貼り付け | `Alt`+`=`、値貼り付け、`F4`（絶対参照） |
 | 7 | 実戦コンボ | 複数の技をつなげて資料を仕上げる |
+| 8 | 関数 | IF、IFERROR、COUNTIF、SUMIF、SUMIFS、VLOOKUP、XLOOKUP、INDEX+MATCH、ROUND、& での結合 |
 
 全部の技は、アプリ内の「図鑑」（ホームで `Z`）で見られ、そこから自由練習もできます。
+新しい技は Lv1 から順番に出ますが、設定の「新しい技の順番」で、好きなレベル（たとえば関数）を先に覚えることもできます。
+
+### 関数の課題について
+
+- 採点は**結果**（値が合っていて、セル参照を使った数式になっているか）で行います。打ち方は自由で、手数では減点しません。
+- 本物と同じく、`=` や `(` や `,` のあとに矢印キーを押すと**セルを指して**番地を入れられます（`Shift`+矢印で範囲、`Ctrl`+`Shift`+矢印で端まで、`F4` で `$` を付ける）。
+- 関数名や番地は小文字で打って構いません。確定すると大文字になり、閉じ忘れたカッコも補われます。
+- 文字の条件は、日本語入力なしで打てるもの（`"OK"` など）か、セルを指して渡す形にしています。
+
+エンジンが計算できる関数：SUM / AVERAGE / MAX / MIN / COUNT / COUNTA / COUNTBLANK / MEDIAN / LARGE / SMALL / RANK / ROUND / ROUNDUP / ROUNDDOWN / INT / ABS / MOD / SQRT / POWER / IF / IFS / IFERROR / IFNA / ISERROR / AND / OR / NOT / ISBLANK / ISNUMBER / ISTEXT / SUMIF / SUMIFS / COUNTIF / COUNTIFS / AVERAGEIF / AVERAGEIFS / SUMPRODUCT / VLOOKUP / HLOOKUP / XLOOKUP / INDEX / MATCH / LEFT / RIGHT / MID / LEN / TRIM / UPPER / LOWER / VALUE / CONCAT、演算子は `+ - * / ^ & = <> < > <= >=`。日付の関数、配列を返す関数（スピル）、関数名の入力候補（Tab での補完）はありません。
 
 ## 知っておいてほしい制限
 
@@ -126,7 +137,7 @@ node tests/missions.test.js
 node tests/e2e.js
 ```
 
-- `engine.test.js`：表計算エンジンの単体テスト
+- `engine.test.js`：表計算エンジンの単体テスト（キー操作・関数・矢印でセルを指す操作）
 - `missions.test.js`：全技・全場面について「ヒントどおりに押せば必ずクリアでき、手数が最短手数以内」を両方の配列で確認
 - `e2e.js`：実際のブラウザ（Chromium / Playwright が必要）で、実キー入力による全技のクリアと、各モード（時間を決めて・どんどん進む・復習だけ・テスト・タイムアタック）の流れを確認
 

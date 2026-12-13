@@ -178,6 +178,12 @@
       var cr = rect(book.clip, rows, cols, xs, ys, sh);
       if (cr) out.push('<div class="ants" style="left:' + (cr.x - 1) + 'px;top:' + (cr.y - 1) + 'px;width:' + (cr.w + 1) + 'px;height:' + (cr.h + 1) + 'px"></div>');
     }
+    // 数式の入力中に、矢印キーで指しているセル（点線）
+    var pr0 = book.pointRange && book.pointRange();
+    if (pr0) {
+      var pr = rect(pr0, rows, cols, xs, ys, sh);
+      if (pr) out.push('<div class="ants point" style="left:' + (pr.x - 1) + 'px;top:' + (pr.y - 1) + 'px;width:' + (pr.w + 1) + 'px;height:' + (pr.h + 1) + 'px"></div>');
+    }
     // 選択枠
     var sr = rect(s, rows, cols, xs, ys, sh);
     if (sr) {
@@ -232,7 +238,7 @@
   };
 
   View.prototype.statusHTML = function (book) {
-    var left = book.mode === 'enter' ? '入力' : book.mode === 'edit' ? '編集' : '準備完了';
+    var left = book.mode === 'enter' ? (book.edit && book.edit.point ? '参照' : '入力') : book.mode === 'edit' ? '編集' : '準備完了';
     if (book.mode === 'ready' && book.clip) left = 'コピー先を選択し、Enter キーを押すか、貼り付けを選択します。';
     if (book.keytip) left = 'キーヒント表示中（Esc で戻る）';
     var st = book.stats(), right = '';

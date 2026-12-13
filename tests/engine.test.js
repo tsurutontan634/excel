@@ -95,5 +95,42 @@ b = table(); press(b, 'Ctrl+s'); eq(b.saveCount, 1, 'save');
 // スクロール
 b = new XL.Book(); const rows = []; for (let i = 0; i < 80; i++) rows.push(['x' + i, i]); b.load(rows, 'A1'); b.select('A1'); press(b, 'Ctrl+Down'); eq([b.activeA1(), b.sh.scrollR], ['A80', 63], 'scroll on jump');
 
+// ----- 関数 -----
+function fx() {
+  const b = new XL.Book();
+  b.load([['地域', '店舗', '売上', '目標', '区分'], ['East', '渋谷', 120, 100, 'A'], ['West', '梅田', 80, 100, 'B'], ['East', '新宿', 200, 150, 'A'], ['West', '難波', 150, 150, 'B'], ['East', '池袋', 90, 100, 'B'], ['North', '札幌', '', 50, 'A']], 'A1');
+  b.load([['コード', '名前', '単価'], [101, 'りんご', 120], [102, 'みかん', 80], [103, 'ぶどう', 450], [205, 'もも', 300]], 'H1');
+  return b;
+}
+function calc(b, f) { b.setRaw(20, 12, f); return b.val('L20'); }
+b = fx();
+eq([calc(b, '=IF(C2>=D2,"OK","NG")'), calc(b, '=if(c3>=d3,"OK","NG")'), calc(b, '=IF(C2>1000,1)')], ['OK', 'NG', false], 'IF');
+eq([calc(b, '=IF(D2=0,"",C2/D2)'), calc(b, '=IF(1=1,5,1/0)')], [1.2, 5], 'IF は使わない側を計算しない');
+eq([calc(b, '=C2/0'), calc(b, '=IFERROR(C2/0,"-")'), calc(b, '=IFERROR(C2/D2,0)'), calc(b, '=IFERROR(VLOOKUP(999,H2:J5,2,FALSE),"なし")')], ['#DIV/0!', '-', 1.2, 'なし'], 'IFERROR');
+eq([calc(b, '=AND(C2>100,D2=100)'), calc(b, '=OR(C2>500,D2>500)'), calc(b, '=NOT(C2>100)'), calc(b, '=IF(AND(C2>=D2,E2="A"),"S","-")')], [true, false, false, 'S'], 'AND OR NOT');
+eq([calc(b, '=SUMIF(A2:A7,"East",C2:C7)'), calc(b, '=SUMIF(A:A,"west",C:C)'), calc(b, '=SUMIF(C2:C7,">=120")'), calc(b, '=SUMIF(A2:A7,A3,C2:C7)')], [410, 230, 470, 230], 'SUMIF');
+eq([calc(b, '=COUNTIF(A2:A7,"East")'), calc(b, '=COUNTIF(C2:C7,">100")'), calc(b, '=COUNTIF(E2:E7,"<>A")'), calc(b, '=COUNTIF(B2:B7,"*谷")'), calc(b, '=COUNTA(C2:C7)'), calc(b, '=COUNTBLANK(C2:C7)')], [3, 3, 3, 1, 5, 1], 'COUNTIF COUNTA');
+eq([calc(b, '=SUMIFS(C2:C7,A2:A7,"East",E2:E7,"A")'), calc(b, '=COUNTIFS(A2:A7,"East",C2:C7,">=100")'), calc(b, '=AVERAGEIF(A2:A7,"West",C2:C7)'), calc(b, '=AVERAGEIFS(C2:C7,A2:A7,"East",E2:E7,"A")')], [320, 2, 115, 160], 'SUMIFS COUNTIFS AVERAGEIF');
+eq([calc(b, '=VLOOKUP(102,H2:J5,2,FALSE)'), calc(b, '=VLOOKUP(103,$H$2:$J$5,3,0)'), calc(b, '=VLOOKUP(999,H2:J5,2,FALSE)'), calc(b, '=VLOOKUP(150,H2:J5,2)'), calc(b, '=VLOOKUP(102,H2:J5,4,FALSE)')], ['みかん', 450, '#N/A', 'ぶどう', '#REF!'], 'VLOOKUP');
+eq([calc(b, '=XLOOKUP(205,H2:H5,I2:I5)'), calc(b, '=XLOOKUP("もも",I2:I5,J2:J5)'), calc(b, '=XLOOKUP(1,H2:H5,I2:I5)'), calc(b, '=XLOOKUP(1,H2:H5,I2:I5,"なし")')], ['もも', 300, '#N/A', 'なし'], 'XLOOKUP');
+eq([calc(b, '=MATCH(103,H2:H5,0)'), calc(b, '=INDEX(I2:I5,3)'), calc(b, '=INDEX(H2:J5,2,3)'), calc(b, '=INDEX(J2:J5,MATCH("ぶどう",I2:I5,0))'), calc(b, '=INDEX(H2:J5,9,1)'), calc(b, '=MATCH(7,H2:H5,0)')], [3, 'ぶどう', 80, 450, '#REF!', '#N/A'], 'INDEX MATCH');
+eq([calc(b, '=ROUND(2.675,2)'), calc(b, '=ROUND(-2.5,0)'), calc(b, '=ROUNDUP(1234.1,-2)'), calc(b, '=ROUNDDOWN(1299.9,-2)'), calc(b, '=ROUND(1234567/1000,0)'), calc(b, '=ROUNDUP(0.1+0.2,1)'), calc(b, '=INT(-1.5)'), calc(b, '=ABS(-3)'), calc(b, '=MOD(10,3)')], [2.68, -3, 1300, 1200, 1235, 0.3, -2, 3, 1], '丸め');
+eq([calc(b, '=B2&"店"'), calc(b, '=A2&"-"&C2'), calc(b, '=LEFT(A2,2)'), calc(b, '=RIGHT(A2,2)'), calc(b, '=MID(A2,2,2)'), calc(b, '=LEN(B2)'), calc(b, '=UPPER(A2)'), calc(b, '=CONCAT(A2,B2)')], ['渋谷店', 'East-120', 'Ea', 'st', 'as', 2, 'EAST', 'East渋谷'], '文字列');
+eq([calc(b, '=C2>D2'), calc(b, '=C3<>D3'), calc(b, '=A2="east"'), calc(b, '=1+2=3'), calc(b, '=C2>=120'), calc(b, '=C7=0')], [true, true, true, true, true, true], '比較');
+eq([calc(b, '=SUMPRODUCT(C2:C6,D2:D6)'), calc(b, '=MEDIAN(C2:C6)'), calc(b, '=LARGE(C2:C6,2)'), calc(b, '=RANK(C2,C2:C6)'), calc(b, '=MAX(C2:C7)-MIN(C2:C7)')], [81500, 120, 150, 3, 120], 'SUMPRODUCT ほか');
+eq([calc(b, '=NOPE(1)'), calc(b, '=SUM(C2:C7'), calc(b, '=IF(')], ['#NAME?', 640, '#VALUE!'], 'エラーと、閉じ忘れカッコの補完');
+b = fx(); b.setRaw(20, 1, '=sumif(a2:a7,"East",c2:c7'); eq(b.cell('A20').f, '=SUMIF(A2:A7,"East",C2:C7)', '確定時に大文字化＋カッコ補完（文字列の中はそのまま）');
+b = fx(); b.setRaw(21, 1, '=C2/0'); b.setRaw(20, 1, '=SUM(A21,1)'); eq([b.val('A20'), b.display(20, 1)], ['#DIV/0!', '#DIV/0!'], 'エラーは伝わる');
+b = fx(); b.setRaw(20, 1, '=C2>D2'); eq(b.display(20, 1), 'TRUE', 'TRUE の表示');
+// ----- 矢印でセルを指す（ポイントモード） -----
+b = fx(); b.select('F2'); type(b, '='); press(b, 'Left', 'Left', 'Left'); eq([b.edit.text, b.mode, XL.rangeA1(b.pointRange())], ['=C2', 'enter', 'C2'], '= のあと矢印で参照が入る');
+type(b, '-'); press(b, 'Left', 'Left'); eq(b.edit.text, '=C2-D2', '演算子のあと、また指せる'); press(b, 'Enter'); eq([b.val('F2'), b.activeA1(), b.cell('F2').f], [20, 'F3', '=C2-D2'], '指して作った数式が確定する');
+b = fx(); b.select('D8'); type(b, '=sum('); press(b, 'Up', 'Ctrl+Shift+Up'); eq(b.edit.text, '=sum(D1:D7', 'Ctrl+Shift+矢印で範囲を指す'); press(b, 'Enter'); eq([b.cell('D8').f, b.val('D8')], ['=SUM(D1:D7)', 650], '範囲を指して SUM');
+b = fx(); b.select('D8'); type(b, '=sum('); press(b, 'Up', 'Shift+Up', 'Shift+Up'); eq([b.edit.text, XL.rangeA1(b.pointRange())], ['=sum(D5:D7', 'D5:D7'], 'Shift+矢印で範囲を広げる');
+b = fx(); b.select('F2'); type(b, '=c2/'); press(b, 'Down', 'Down', 'Left', 'Left', 'F4'); eq(b.edit.text, '=c2/$D$4', '指している参照に F4 で $ が付く'); press(b, 'F4'); eq(b.edit.text, '=c2/D$4', 'F4 をもう一度で行だけ固定');
+b = fx(); b.select('F2'); type(b, '=c2'); press(b, 'Right'); eq([b.mode, b.activeA1(), b.cell('F2').f], ['ready', 'G2', '=C2'], '参照を打ち終えたあとの矢印は、確定して移動');
+b = fx(); b.select('F2'); type(b, '='); press(b, 'Left'); type(b, '*2'); eq([b.edit.text, b.pointRange()], ['=E2*2', null], '文字を打つと指す動きは終わる');
+b = fx(); b.select('F2'); type(b, '=sum('); press(b, 'F2', 'Left'); eq([b.edit.text, b.edit.caret, b.mode], ['=sum(', 4, 'edit'], 'F2 のあとは矢印でカーソルが動く（指さない）');
+
 console.log(`engine: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

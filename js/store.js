@@ -18,7 +18,7 @@
   function diffDays(a, b) { return Math.round((parseYmd(b) - parseYmd(a)) / 86400000); }
 
   function fresh(today) {
-    return { v: 1, settings: { layout: 'jis', minutes: 5, sound: true, volume: 0.7, keySound: true, kbd: 'hint', kbdModel: 'full', deadline: null, started: today, onboarded: false },
+    return { v: 1, settings: { layout: 'jis', minutes: 5, sound: true, volume: 0.7, keySound: true, kbd: 'hint', kbdModel: 'full', focus: 0, deadline: null, started: today, onboarded: false },
       items: {}, stats: { xp: 0, sessions: 0, savedSec: 0, streak: 0, lastDay: null, days: {}, attack: {}, tests: [] } };
   }
 
