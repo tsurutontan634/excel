@@ -2,6 +2,8 @@
 const XL = require('../js/sheet.js');
 const KEYS = require('../js/keys.js');
 const EX = require('../js/missions-excel.js');
+const PP = require('../js/deck.js');
+const PT = require('../js/missions-ppt.js');
 const KBD = require('../js/kbd.js');
 let pass = 0, fail = 0;
 function ok(c, msg) { if (c) pass++; else { fail++; console.log('FAIL', msg); } }
@@ -20,11 +22,15 @@ for (const layout of ['jis', 'us']) for (const kind of ['full', 'laptop']) {
   ok(KBD.tips(layout, kind).length >= 4, tag + ' 押し方のコツがある');
   // 全ミッションの手本のキー：図にあるキーだけで案内できる
   let steps = 0;
-  for (const it of EX.ITEMS) it.variants.forEach((_, vi) => {
-    const m = EX.build(it.id, vi, 4242 + vi);
-    KEYS.toEvents(m.keys, layout).forEach(ev => {
+  const all = [];
+  for (const D of [EX, PT]) {
+    for (const it of D.ITEMS) it.variants.forEach((_, vi) => all.push({ id: it.id + '#' + vi, keys: D.build(it.id, vi, 4242 + vi).keys }));
+    for (const cs of D.CASES) { const m = D.buildCase(cs.id, 4242); m.stages.forEach((st, i) => all.push({ id: cs.id + '/' + (i + 1), keys: st.keys })); }
+  }
+  for (const it of all) {
+    KEYS.toEvents(it.keys, layout).forEach(ev => {
       const p = KBD.plan(ev, { layout, model: kind }); steps++;
-      const where = `${tag} ${it.id}#${vi} ${JSON.stringify(ev)}`;
+      const where = `${tag} ${it.id} ${JSON.stringify(ev)}`;
       ok(p.presses.length > 0 && !!p.text, where + ' 押し方が出る');
       p.presses.forEach(x => ok(on.has(x.code), where + ' 図にないキーを案内している: ' + x.code));
       const named = p.presses.filter(x => x.finger).map(x => x.hand + x.finger);
@@ -32,8 +38,8 @@ for (const layout of ['jis', 'us']) for (const kind of ['full', 'laptop']) {
       const mods = p.presses.filter(x => x.role === 'mod' && /^(Control|Alt)/.test(x.code));
       ok(mods.every(x => /Left$/.test(x.code) && x.hand === 'L'), where + ' Ctrl・Alt は左側を左手で');
     });
-  });
-  ok(steps > 300, tag + ' 手本のキーを一通り確認した（' + steps + ' 手）');
+  }
+  ok(steps > 600, tag + ' 手本のキーを一通り確認した（' + steps + ' 手）');
 }
 
 // 2 台それぞれの決まりごと

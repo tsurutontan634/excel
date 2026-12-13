@@ -18,13 +18,17 @@
   function diffDays(a, b) { return Math.round((parseYmd(b) - parseYmd(a)) / 86400000); }
 
   function fresh(today) {
-    return { v: 1, settings: { layout: 'jis', minutes: 5, sound: true, volume: 0.7, keySound: true, kbd: 'hint', kbdModel: 'full', focus: 0, deadline: null, started: today, onboarded: false },
+    return { v: 1, settings: { app: 'excel', layout: 'jis', minutes: 5, sound: true, volume: 0.7, keySound: true, kbd: 'hint', kbdModel: 'full', focus: 0, focusBy: {}, deadline: null, bases: {}, started: today, onboarded: false },
       items: {}, stats: { xp: 0, sessions: 0, savedSec: 0, streak: 0, lastDay: null, days: {}, attack: {}, tests: [] } };
   }
 
-  function Store(catalog, opts) {
+  // catalogs: { excel: [...], ppt: [...] } のように、道場（アプリ）ごとの全項目（出題順）。配列を渡すと Excel だけになる
+  function Store(catalogs, opts) {
     opts = opts || {};
-    this.catalog = catalog;                 // 全項目（出題順）
+    this.catalogs = Array.isArray(catalogs) ? { excel: catalogs } : catalogs;
+    this.app = Object.keys(this.catalogs)[0];
+    this.catalog = this.catalogs[this.app];   // いま使っている道場の全項目。習得の記録は id で分かれているので、切り替えても混ざらない
+    this.bonus = {};
     this.now = opts.now || function () { return new Date(); };
     this.storage = opts.storage !== undefined ? opts.storage : safeStorage();
     this.persistent = !!this.storage;
@@ -35,6 +39,19 @@
     try { var s = root.localStorage; if (!s) return null; s.setItem(KEY + ':t', '1'); s.removeItem(KEY + ':t'); return s; } catch (e) { return null; }
   }
   Store.prototype.today = function () { return ymd(this.now()); };
+  // 道場を切り替える。期限が決まっていて、その道場のペースの起点がまだなければ、今日を起点にする
+  Store.prototype.use = function (app) {
+    if (!this.catalogs[app]) app = Object.keys(this.catalogs)[0];
+    this.app = app; this.catalog = this.catalogs[app];
+    var st = this.state.settings;
+    if (st.deadline && !this.base()) { this.setBase({ day: this.today(), intro: this.countIntroduced() }); this.save(); }
+    return app;
+  };
+  // ペースの起点（期限を決めた日と、その時点の着手数）。Excel は以前からの settings.base、ほかは settings.bases に持つ
+  Store.prototype.base = function () { var st = this.state.settings; return this.app === 'excel' ? (st.base || null) : ((st.bases || {})[this.app] || null); };
+  Store.prototype.setBase = function (b) { var st = this.state.settings; if (this.app === 'excel') st.base = b; else { st.bases = st.bases || {}; st.bases[this.app] = b; } };
+  Store.prototype.focus = function () { var st = this.state.settings; return +(this.app === 'excel' ? st.focus : (st.focusBy || {})[this.app]) || 0; };
+  Store.prototype.setFocus = function (v) { var st = this.state.settings; if (this.app === 'excel') st.focus = +v; else { st.focusBy = st.focusBy || {}; st.focusBy[this.app] = +v; } this.save(); };
   Store.prototype.load = function () {
     var st = null;
     try { var raw = this.storage && this.storage.getItem(KEY); if (raw) st = JSON.parse(raw); } catch (e) { st = null; }
@@ -125,8 +142,10 @@
   Store.prototype.countIntroduced = function () { var self = this; return this.catalog.filter(function (it) { return self.introduced(it.id); }).length; };
   // 期限を決める（決めた日・その時点の着手数を基準に、ペースを引き直す）
   Store.prototype.setDeadline = function (d) {
-    var st = this.state.settings;
-    st.deadline = d || null; st.base = d ? { day: this.today(), intro: this.countIntroduced() } : null;
+    var st = this.state.settings, self = this, cur = this.app;
+    st.deadline = d || null;
+    Object.keys(this.catalogs).forEach(function (a) { self.app = a; self.catalog = self.catalogs[a]; self.setBase(d ? { day: self.today(), intro: self.countIntroduced() } : null); });
+    this.app = cur; this.catalog = this.catalogs[cur];
     this.save();
   };
   Store.prototype.pace = function () {
@@ -136,7 +155,7 @@
     var introToday = this.catalog.filter(function (it) { var r = self.rec(it.id); return r && r.intro === today; }).length;
     var o = { total: total, introduced: intro, mastered: mastered, remainingNew: total - intro, introToday: introToday, deadline: st.settings.deadline, daysLeft: null, perDay: MIN_NEW, ahead: null, expected: null, late: false };
     if (st.settings.deadline) {
-      var base = st.settings.base || { day: st.settings.started, intro: 0 };
+      var base = this.base() || { day: st.settings.started, intro: 0 };
       o.daysLeft = diffDays(today, st.settings.deadline);
       var span = Math.max(1, diffDays(base.day, st.settings.deadline) - BUFFER_DAYS);
       var elapsed = Math.max(0, diffDays(base.day, today));
@@ -146,7 +165,7 @@
       o.perDay = Math.max(MIN_NEW, Math.min(8, Math.ceil((total - intro + introToday) / left)));
       o.late = o.daysLeft < 0;
     }
-    o.newToday = Math.max(0, Math.min(o.remainingNew, o.perDay + (this.bonusNew || 0) - introToday));
+    o.newToday = Math.max(0, Math.min(o.remainingNew, o.perDay + (this.bonus[this.app] || 0) - introToday));
     return o;
   };
 

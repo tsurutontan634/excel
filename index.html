@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ショトカ道場</title>
-<meta name="claude:search" content="Excel のキーボードショートカットを練習するブラウザゲーム。再現した Excel 風の画面で、依頼文どおりの操作を本物のキーで行うとクリアになる。暗い紺色の画面に、緑のタイトルバーの表計算ウィンドウが表示される。ショートカット練習、タイピング練習、Excel トレーナー。">
+<meta name="claude:search" content="Excel と PowerPoint のキーボードショートカットを練習するブラウザゲーム。再現した Excel 風・PowerPoint 風の画面で、依頼文どおりの操作を本物のキーで行うとクリアになる。灰色の机に黄色い付箋の依頼文、緑のタイトルバーの表計算ウィンドウ、または赤茶のタイトルバーのスライド編集ウィンドウが表示される。ショートカット練習、Excel トレーナー、PowerPoint トレーナー、図形の整列、タイムアタック。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Klee+One:wght@600&family=M+PLUS+1+Code:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
@@ -17,7 +17,7 @@
   <main id="session" class="screen" hidden>
     <div id="hud"></div>
     <div id="brief"></div>
-    <div id="stage"><div id="xl"></div><aside id="tasks" hidden></aside><div id="feedback" hidden></div><div id="pause" hidden></div></div>
+    <div id="stage"><div id="xl"></div><div id="pp" hidden></div><aside id="tasks" hidden></aside><div id="feedback" hidden></div><div id="pause" hidden></div></div>
     <div id="kbd" hidden></div>
     <div id="foot"></div>
   </main>
@@ -32,6 +32,9 @@
 <script src="js/excel-ui.js"></script>
 <script src="js/keys.js"></script>
 <script src="js/missions-excel.js"></script>
+<script src="js/deck.js"></script>
+<script src="js/ppt-ui.js"></script>
+<script src="js/missions-ppt.js"></script>
 <script src="js/store.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/kbd.js"></script>

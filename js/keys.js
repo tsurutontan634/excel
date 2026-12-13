@@ -1,13 +1,15 @@
 /* keys.js — キー表記（ヒント用）と、キーボード配列ごとの違いを扱う */
 (function (root) {
   'use strict';
-  // 記号キーは配列で場所が違う。cap=キーに印字された文字, key/code=ブラウザが返す値
+  // 記号キーは配列で場所が違う。cap=キーに印字された文字, key/code=ブラウザが返す値。lbr/rbr = [ ]、gt/lt = ＞ ＜（PowerPoint の重なり順・文字サイズ）
   var LAYOUTS = {
     jis: {
       plus: { mods: ['Shift'], cap: ';', note: '＋', key: '+', code: 'Semicolon' },
       amp: { mods: ['Shift'], cap: '6', note: '＆', key: '&', code: 'Digit6' },
       under: { mods: ['Shift'], cap: 'ろ', note: '＿', key: '_', code: 'IntlRo' },
       eq: { mods: ['Shift'], cap: '-', note: '＝', key: '=', code: 'Minus' },
+      lbr: { mods: [], cap: '[', note: '', key: '[', code: 'BracketRight' }, rbr: { mods: [], cap: ']', note: '', key: ']', code: 'Backslash' },
+      gt: { mods: ['Shift'], cap: '.', note: '＞', key: '>', code: 'Period' }, lt: { mods: ['Shift'], cap: ',', note: '＜', key: '<', code: 'Comma' },
       shifted: { 1: '!', 2: '"', 3: '#', 4: '$', 5: '%', 6: '&', 7: "'", 8: '(', 9: ')', 0: '0' }
     },
     us: {
@@ -15,6 +17,8 @@
       amp: { mods: ['Shift'], cap: '7', note: '＆', key: '&', code: 'Digit7' },
       under: { mods: ['Shift'], cap: '-', note: '＿', key: '_', code: 'Minus' },
       eq: { mods: [], cap: '=', note: '', key: '=', code: 'Equal' },
+      lbr: { mods: [], cap: '[', note: '', key: '[', code: 'BracketLeft' }, rbr: { mods: [], cap: ']', note: '', key: ']', code: 'BracketRight' },
+      gt: { mods: ['Shift'], cap: '.', note: '＞', key: '>', code: 'Period' }, lt: { mods: ['Shift'], cap: ',', note: '＜', key: '<', code: 'Comma' },
       shifted: { 1: '!', 2: '@', 3: '#', 4: '$', 5: '%', 6: '^', 7: '&', 8: '*', 9: '(', 0: ')' }
     }
   };

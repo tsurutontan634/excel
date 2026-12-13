@@ -1,12 +1,30 @@
 /* game.js — 画面の切り替え、セッション進行（各モード）、採点、キー入力の受け口 */
 (function () {
   'use strict';
-  var XL = window.XL, XLUI = window.XLUI, KEYS = window.KEYS, EXCEL = window.EXCEL, STORE = window.STORE, SND = window.SND, KBD = window.KBD;
-  var CATALOG = EXCEL.ITEMS, LEVELS = EXCEL.LEVELS, byId = EXCEL.byId, CASES = EXCEL.CASES, caseById = EXCEL.caseById;
+  var XL = window.XL, XLUI = window.XLUI, PPTUI = window.PPTUI, KEYS = window.KEYS, EXCEL = window.EXCEL, PPT = window.PPT, STORE = window.STORE, SND = window.SND, KBD = window.KBD;
+  // 道場（アプリ）ごとの出題データと、文言のちがい。進捗・ランク・設定は共通で、習得の記録だけ技の id で分かれる
+  var DOJOS = {
+    excel: { id: 'excel', name: 'Excel', data: EXCEL, el: '#xl', view: null, key: 'E',
+      caseSub: '関数とショートカットを組み合わせて、資料を 1 枚仕上げる。かかった時間を記録', caseRoad: '覚えた技と関数をつなげて、資料を 1 枚仕上げる',
+      caseLead: '1 枚のシートを、頼まれたとおりに仕上げます。', caseNote: '関数（Lv8）と Alt のリボン操作（Lv5）まで覚えてからが本番です。', atHead: '選ぶ範囲', mouseOff: 'マウスは封印中。キーボードだけで操作します' },
+    ppt: { id: 'ppt', name: 'PowerPoint', data: PPT, el: '#pp', view: null, key: 'P',
+      caseSub: '揃える・増やす・発表まで、覚えた技をつなげてスライドを仕上げる。かかった時間を記録', caseRoad: '覚えた技をつなげて、スライドを仕上げて発表まで',
+      caseLead: 'スライドを、頼まれたとおりに仕上げます。図形を選ぶのはクリックで構いません（2 つ目からは Shift を押しながら）。', caseNote: 'Alt の配置（Lv5）まで覚えてからが本番です。', atHead: '先に選ぶもの', mouseOff: 'この課題はキーボードだけで。図形は Tab で選べます' }
+  };
+  var dojo, CATALOG, LEVELS, byId, CASES, caseById;
   function itemOf(id) { return byId[id] || caseById[id]; }
   var params = new URLSearchParams(location.search);
-  var store = new STORE.Store(CATALOG);
-  var app = { screen: 'home', lock: false, forceLock: params.get('lock') === '1', lockRefused: false, session: null, view: null, board: null, catIdx: 0, bonusNew: 0, last: null, ticker: null, modal: null, starting: false };
+  var store = new STORE.Store({ excel: EXCEL.ITEMS, ppt: PPT.ITEMS });
+  var app = { screen: 'home', lock: false, forceLock: params.get('lock') === '1', lockRefused: false, session: null, view: null, board: null, catIdx: 0, last: null, ticker: null, modal: null, starting: false };
+  function useDojo(id) {
+    dojo = DOJOS[id] || DOJOS.excel;
+    CATALOG = dojo.data.ITEMS; LEVELS = dojo.data.LEVELS; byId = dojo.data.byId; CASES = dojo.data.CASES; caseById = dojo.data.caseById;
+    store.use(dojo.id); app.catIdx = 0;
+    if (store.state.settings.app !== dojo.id) { store.state.settings.app = dojo.id; store.save(); }
+  }
+  function switchDojo(id) { if (app.session || !DOJOS[id] || dojo.id === id) return; useDojo(id); show('home'); }
+  function akey(course) { return dojo.id === 'excel' ? course : dojo.id + ':' + course; }   // タイムアタックの記録の名前（Excel は以前のまま）
+  function bonus(n) { if (n !== undefined) store.bonus[dojo.id] = n; return store.bonus[dojo.id] || 0; }
 
   var MODE_LABEL = { lesson: '新しい技', check: '定着チェック', review: '復習', recap: 'おさらい', retry: 'もう一度', extra: '追加練習', free: '自由練習', test: 'テスト', attack: 'タイムアタック', case: '実務課題' };
   var KIND_LABEL = { timed: '時間を決めて', endless: 'どんどん進む', review: '復習だけ', test: 'テスト', attack: 'タイムアタック', free: '自由練習', case: '実務課題' };
@@ -16,6 +34,7 @@
   '0123456789'.split('').forEach(function (c) { LOCK_KEYS.push('Digit' + c); });
   // Ctrl+Shift+記号は、ブラウザが返す文字が環境で揺れることがある。押した場所（code）と配列設定から補う
   var SYMBOLS = { jis: { Semicolon: '+', Digit6: '&', IntlRo: '_', Digit1: '!', Digit5: '%', Digit4: '$' }, us: { Equal: '+', Digit7: '&', Minus: '_', Digit1: '!', Digit5: '%', Digit4: '$' } };
+  var BRACKETS = { jis: { BracketRight: '[', Backslash: ']' }, us: { BracketLeft: '[', BracketRight: ']' } };   // PowerPoint の重なり順（Ctrl + [ ]）
 
   function $(s) { return document.querySelector(s); }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -28,6 +47,7 @@
   function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function cur() { return app.session && app.session.cur; }
   function fixSymbol(ev) {
+    if (dojo.id === 'ppt') { if (ev.ctrl && !ev.alt && !/^[\[\]{}]$/.test(ev.key || '')) { var b = BRACKETS[layout()][ev.code]; if (b) ev.key = b; } return ev; }
     if (ev.ctrl && ev.shift && !/^[+&_!%$~()]$/.test(ev.key || '')) { var k = SYMBOLS[layout()][ev.code]; if (k) ev.key = k; }
     return ev;
   }
@@ -94,7 +114,7 @@
   function renderTop() {
     var r = store.rank(), sk = store.streak(), full = !!document.fullscreenElement;
     $('#top-main').innerHTML =
-      '<span class="brand">ショトカ道場</span>' +
+      '<span class="brand">ショトカ道場</span><span class="chip dj">' + dojo.name + ' 編</span>' +
       '<span class="rank" title="XP をためるとランクが上がります"><b>' + r.name + '</b><span class="bar"><i style="width:' + Math.round(r.progress * 100) + '%"></i></span><span class="num">' + r.xp + (r.next ? ' / ' + r.next.xp : '') + ' XP</span></span>' +
       '<span class="sp"></span>' +
       (store.persistent ? '' : '<span class="chip warn">このブラウザでは進捗を保存できません</span>') +
@@ -116,7 +136,6 @@
       '<p class="meter-cap"><span><b>' + p.mastered + '</b> 習得</span><span><b>' + (p.introduced - p.mastered) + '</b> 練習中</span><span><b>' + p.remainingNew + '</b> これから</span><span class="tot">全 ' + p.total + ' 技</span></p>';
   }
   function renderHome() {
-    store.bonusNew = app.bonusNew;
     var p = store.pace(), due = store.due(lockOn()).length, mins = S().minutes, n = pool().length;
     var held = CATALOG.filter(function (it) { return it.needsLock && !lockOn(); }).length;
     function tb(m, k) { return '<button class="cap' + (m === mins ? ' main' : '') + '" data-act="start" data-kind="timed" data-min="' + m + '"><kbd>' + k + '</kbd><b>' + m + '<small>分</small></b>' + (m === mins ? '<span>Enter でも開始</span>' : '') + '</button>'; }
@@ -124,11 +143,13 @@
     var need = n < MIN_POOL ? 'あと ' + (MIN_POOL - n) + ' つ覚えると使えます' : '';
     var road = LEVELS.map(function (l) {
       var its = CATALOG.filter(function (it) { return it.level === l.id; }), done = its.filter(function (it) { return store.mastered(it.id); }).length;
-      return '<li data-act="road" data-lv="' + l.id + '"><span class="no">' + l.id + '</span><div><b>' + l.name + (+S().focus === l.id ? '<i class="pri">先に覚える</i>' : '') + '</b><span>' + l.sub + '</span></div>' +
+      return '<li data-act="road" data-lv="' + l.id + '"><span class="no">' + l.id + '</span><div><b>' + l.name + (store.focus() === l.id ? '<i class="pri">先に覚える</i>' : '') + '</b><span>' + l.sub + '</span></div>' +
         '<div class="dots">' + its.map(function (it) { return '<i class="dot ' + store.status(it.id) + '" title="' + esc(it.title) + '"></i>'; }).join('') + '</div><em>' + done + '/' + its.length + '</em></li>';
     }).join('');
     $('#home').innerHTML = '<div class="home">' +
       '<section class="today">' +
+      '<div class="dojo-sw" role="group" aria-label="練習するアプリ">' + ['excel', 'ppt'].map(function (id) { var q = DOJOS[id], n2 = q.data.ITEMS.length, m2 = q.data.ITEMS.filter(function (it) { return store.mastered(it.id); }).length;
+        return '<button class="' + id + (id === dojo.id ? ' on' : '') + '" data-act="dojo" data-id="' + id + '" aria-pressed="' + (id === dojo.id) + '"><kbd>' + q.key + '</kbd><b>' + q.name + ' 編</b><span>' + m2 + ' / ' + n2 + ' 習得</span></button>'; }).join('') + '</div>' +
       '<p class="eyebrow">きょうの稽古</p>' +
       '<h1>' + (due || p.newToday ? '復習 <b>' + due + '</b> 件と、新しい技 <b>' + p.newToday + '</b> 個' : '今日の分は終わっています') + '</h1>' +
       '<p class="pace-line">' + paceLine(p) + '</p>' +
@@ -138,14 +159,14 @@
       mb('review', 'R', '復習だけ', due ? '期限が来ている ' + due + ' 件' : '苦手な順に 10 問', n === 0) +
       mb('test', 'T', 'テスト', need || TEST_N + ' 問・ヒントなしで採点', n < MIN_POOL) +
       mb('attack', 'A', 'タイムアタック', need || '覚えた技で速さを競う', n < MIN_POOL) + '</div>' +
-      '<h2>集大成</h2><div class="deck one">' + mb('case', 'J', '実務課題', '関数とショートカットを組み合わせて、資料を 1 枚仕上げる。かかった時間を記録（' + CASES.filter(function (c) { return store.attackBest('case:' + c.id) !== null; }).length + ' / ' + CASES.length + ' 課題クリア）') + '</div>' +
+      '<h2>集大成</h2><div class="deck one">' + mb('case', 'J', '実務課題', dojo.caseSub + '（' + CASES.filter(function (c) { return store.attackBest('case:' + c.id) !== null; }).length + ' / ' + CASES.length + ' 課題クリア）') + '</div>' +
       (held ? '<p class="note">ブラウザ自身が使うキー（シート切り替えなど）の技 ' + held + ' 個は、この環境では出題を保留しています。</p>' : '') +
       '<div class="links"><button data-act="catalog"><kbd>Z</kbd>図鑑・自由練習</button><button data-act="settings"><kbd>S</kbd>設定</button></div>' +
       '</section>' +
       '<aside class="side">' +
       '<section class="progress"><h2>進み具合</h2>' + meterHTML(p) + '</section>' +
       '<section class="road"><h2>道のり<small>クリックで図鑑へ</small></h2><ol>' + road +
-      '<li data-act="cases"><span class="no">修</span><div><b>集大成　実務課題</b><span>覚えた技と関数をつなげて、資料を 1 枚仕上げる</span></div><div class="dots">' + CASES.map(function (c) { return '<i class="dot ' + (store.attackBest('case:' + c.id) !== null ? 'mastered' : '') + '" title="' + esc(c.title) + '"></i>'; }).join('') + '</div><em>' + CASES.filter(function (c) { return store.attackBest('case:' + c.id) !== null; }).length + '/' + CASES.length + '</em></li></ol>' +
+      '<li data-act="cases"><span class="no">修</span><div><b>集大成　実務課題</b><span>' + dojo.caseRoad + '</span></div><div class="dots">' + CASES.map(function (c) { return '<i class="dot ' + (store.attackBest('case:' + c.id) !== null ? 'mastered' : '') + '" title="' + esc(c.title) + '"></i>'; }).join('') + '</div><em>' + CASES.filter(function (c) { return store.attackBest('case:' + c.id) !== null; }).length + '/' + CASES.length + '</em></li></ol>' +
       '<p class="legend"><i class="dot mastered"></i>習得<i class="dot learning"></i>練習中<i class="dot"></i>これから</p></section>' +
       '</aside></div>';
   }
@@ -182,7 +203,6 @@
     prepareKeys().then(function () {
       app.starting = false;
       var lock = lockOn(), s = app.session = newSession(kind, opt);
-      store.bonusNew = app.bonusNew;
       if (kind === 'timed') { s.endsAt = Date.now() + s.minutes * 60000; s.quota = store.pace().newToday; }
       else if (kind === 'endless') s.quota = Infinity;
       else if (kind === 'review') {
@@ -203,7 +223,13 @@
   function startFree(id) { app.session = newSession('free', { freeId: id }); beginSession(); }
   function beginSession() {
     show('session');
-    if (!app.view) { app.view = new XLUI.View($('#xl')); app.view.onMouse = function () { toast('マウスは封印中。キーボードだけで操作します'); }; }
+    ['excel', 'ppt'].forEach(function (id) { $(DOJOS[id].el).hidden = id !== dojo.id; });
+    if (!dojo.view) {
+      dojo.view = dojo.id === 'ppt' ? new PPTUI.View($(dojo.el)) : new XLUI.View($(dojo.el));
+      dojo.view.onMouse = function () { toast(dojo.id === 'ppt' ? 'リボンやサムネイルはキーで操作します' : dojo.mouseOff); };
+      dojo.view.onPick = pickShape;
+    }
+    app.view = dojo.view;
     $('#feedback').hidden = true; $('#pause').hidden = true;
     clearInterval(app.ticker); app.ticker = setInterval(tick, 100);
     if (app.session.kind !== 'free') sound('start');
@@ -213,7 +239,7 @@
   // ---------- 出題の流れ ----------
   // 次に出す新しい技。設定で「先に覚えるレベル」を選んでいれば、そのレベルから先に出す
   function pickNew(skip) {
-    var lock = lockOn(), f = +S().focus || 0;
+    var lock = lockOn(), f = store.focus();
     function ok(it) { return it.id !== skip && !store.introduced(it.id) && store.available(it, lock) && !queued(it.id); }
     return (f && CATALOG.find(function (it) { return it.level === f && ok(it); })) || CATALOG.find(ok);
   }
@@ -264,8 +290,8 @@
     else if (fixedVariant !== undefined) vi = fixedVariant;
     else if (task.mode === 'lesson') vi = 0;
     else { vi = Math.floor(Math.random() * n); if (n > 1 && rec && rec.v === vi) vi = (vi + 1) % n; }
-    if (isCase) m = EXCEL.buildCase(it.id, fixedSeed);
-    else do { m = EXCEL.build(it.id, vi, tries === 0 ? fixedSeed : undefined); tries++; } while (m.goal(m.book) && tries < 8);
+    if (isCase) m = dojo.data.buildCase(it.id, fixedSeed);
+    else do { m = dojo.data.build(it.id, vi, tries === 0 ? fixedSeed : undefined); tries++; } while (m.goal(m.book) && tries < 8);
     s.cur = { task: task, it: it, m: m, vi: vi, seed: m.seed, strokes: 0, hinted: false, resets: 0, shownAt: performance.now(), done: false, log: [], expect: isCase ? [] : KEYS.toEvents(m.keys, layout()), kstep: 0,
       stage: 0, hintStage: -1, hints: 0, hintLog: {}, doneN: 0 };
     $('#feedback').hidden = true;
@@ -274,7 +300,7 @@
   }
   function resetMission(auto) {
     var c = cur(), isCase = c.task.mode === 'case';
-    c.m = isCase ? EXCEL.buildCase(c.it.id, c.seed) : EXCEL.build(c.it.id, c.vi, c.seed);
+    c.m = isCase ? dojo.data.buildCase(c.it.id, c.seed) : dojo.data.build(c.it.id, c.vi, c.seed);
     c.strokes = 0; c.log = []; c.kstep = 0; c.resets++;
     if (isCase) { c.hintStage = -1; c.hinted = false; c.expect = []; c.stage = 0; c.doneN = 0; toast('盤面を最初の状態に戻しました（時間はそのまま進みます）'); }
     if (auto) { c.hinted = true; toast('手数が増えすぎたので盤面を戻しました。ヒントを表示します', 3000); sound('again'); }
@@ -286,7 +312,7 @@
     if (!s || (s.kind !== 'timed' && s.kind !== 'endless' && s.kind !== 'review')) return false;
     var nw = pickNew(s.cur ? s.cur.it.id : null);
     if (!nw) { toast('いま出せる新しい技はありません'); return false; }
-    s.queue.unshift({ id: nw.id, mode: 'lesson' }); app.bonusNew++;
+    s.queue.unshift({ id: nw.id, mode: 'lesson' }); bonus(bonus() + 1);
     if (s.kind === 'review') s.total++;
     toast('次に新しい技「' + nw.title + '」を出します');
     return true;
@@ -313,7 +339,7 @@
   function renderSession(ensure) {
     var c = cur(); if (!c) return;
     renderHud(); renderBrief(); renderKbd(); renderTasks();
-    app.view.render(c.m.book, { ghost: c.m.ghost, ensure: !!ensure });
+    app.view.render(c.m.book, { ghost: typeof c.m.ghost === 'function' ? c.m.ghost() : c.m.ghost, ensure: !!ensure, mouse: !!c.m.mouse });
     renderFoot();
   }
   function remainText() {
@@ -363,7 +389,8 @@
     if (c.stage < 0 || c.hinted) return;
     var st = c.m.stages[c.stage];
     c.hintStage = c.stage; c.hinted = true; c.hints++; c.hintLog[c.stage] = 1; s.penalty += CASE_HINT;
-    c.expect = KEYS.toEvents(st.keys, layout()); c.kstep = 0; c.m.ghost = st.at || null;
+    c.expect = KEYS.toEvents(st.keys, layout()); c.kstep = 0;
+    c.m.ghost = c.m.ghostOf ? function () { return c.m.ghostOf(st); } : (st.at || null);   // PowerPoint は図形が動くので、描くたびに位置を取り直す
     renderSession(false);
   }
   function renderTasks() {
@@ -380,7 +407,7 @@
     store.logMission(grade, 0, xp);
     s.xp += xp; s.sumMs += ms; s.did[c.it.id] = 1; s.lastId = c.it.id;
     s.results.push({ id: c.it.id, grade: grade, ms: ms, strokes: c.strokes, par: c.m.par, mode: 'case' });
-    s.caseLog = { strokes: c.strokes, par: c.m.par, hints: c.hints, resets: c.resets, stages: c.m.stages.map(function (st, i) { return { label: st.label, at: st.at, keys: st.keys, hinted: !!c.hintLog[i] }; }) };
+    s.caseLog = { strokes: c.strokes, par: c.m.par, hints: c.hints, resets: c.resets, stages: c.m.stages.map(function (st, i) { return { label: st.label, at: c.m.atLabel ? c.m.atLabel(st) : st.at, keys: st.keys, hinted: !!c.hintLog[i] }; }) };
     sound('good', { combo: 6 });
     var fb = $('#feedback');
     fb.className = 'good'; fb.hidden = false;
@@ -395,7 +422,7 @@
     if (mode === 'case') {
       var st = c.stage >= 0 ? m.stages[c.stage] : null, nd = m.checks(m.book).filter(function (x) { return x[1]; }).length;
       if (c.hinted && st) help = '<div class="help hint long"><div class="ttl"><span>手本（+' + CASE_HINT / 1000 + '秒）</span>' + esc(st.label) + '</div>' +
-        (st.at ? '<div class="desc">まず <b>' + esc(st.at) + '</b> を選ぶ（盤面のオレンジの枠）。選べたら：</div>' : '') + '<div class="kline">' + keysHTML(st.keys) + '</div>' + (st.note ? '<div class="desc">' + esc(st.note) + '</div>' : '') + how + '</div>';
+        (m.atText ? (m.atText(st) ? '<div class="desc">' + m.atText(st) + '</div>' : '') : st.at ? '<div class="desc">まず <b>' + esc(st.at) + '</b> を選ぶ（盤面のオレンジの枠）。選べたら：</div>' : '') + '<div class="kline">' + keysHTML(st.keys) + '</div>' + (st.note ? '<div class="desc">' + esc(st.note) + '</div>' : '') + how + '</div>';
       else help = '<div class="help"><div class="par">完了 <b>' + nd + '</b> / ' + m.stages.length + '<i></i>いま <b>' + c.strokes + '</b> 手</div>' +
         '<div class="desc">やり方も順番も自由。右の「やること」が全部 ✓ になれば完成。<kbd>F1</kbd> で、いま止まっている項目の手本（+' + CASE_HINT / 1000 + ' 秒）。最初からやり直すなら <kbd>Shift</kbd><span class="plus">+</span><kbd>F1</kbd></div></div>';
       $('#brief').innerHTML = '<div class="memo"><div class="who">' + esc(m.who) + 'より</div><div class="prompt">' + m.prompt + '</div></div>' + help;
@@ -513,7 +540,7 @@
     var finished = !silent && s.results.length > 0;
     if (s.results.length && s.kind !== 'free') store.logSession();
     if (finished && s.kind === 'test' && s.results.length === s.total) { s.score = testScore(s); store.logTest(s.score, s.total, s.sumMs); }
-    if (finished && s.kind === 'attack' && s.results.length === s.total) { s.time = s.sumMs + s.penalty; s.record = store.logAttack(s.course, s.time); }
+    if (finished && s.kind === 'attack' && s.results.length === s.total) { s.time = s.sumMs + s.penalty; s.record = store.logAttack(akey(s.course), s.time); }
     if (finished && s.kind === 'case') { s.time = s.sumMs + s.penalty; s.record = store.logAttack('case:' + s.caseId, s.time); }
     app.last = s; app.session = null;
     if (s.kind === 'free') return show('catalog');
@@ -537,7 +564,7 @@
     if (ev.key === 'F12' || (ev.ctrl && ev.shift && (ev.code === 'KeyI' || ev.code === 'KeyJ'))) return;
     if (ev.key === 'F11' && !ev.shift) { if (app.lockRefused || !canLockApi()) return; e.preventDefault(); toggleFull(); return; }   // Esc を確保できない環境では、ブラウザ自身の F11 全画面に任せる
     e.preventDefault();
-    if (ev.key === 'F9') { if (!ev.repeat) togglePause(); return; }
+    if (ev.key === 'F9' && (s.paused || (!ev.alt && !ev.shift && !ev.ctrl))) { if (!ev.repeat) togglePause(); return; }   // Alt + F9 / Shift + F9 は PowerPoint の技なので、メニューは F9 だけで開く
     if (s.paused) {
       if (ev.repeat) return;
       var map = { Enter: 'p-resume', KeyN: 'p-new', KeyK: 'p-known', KeyB: 'p-kbd', KeyM: 'p-model', KeyQ: 'p-quit', KeyH: 'p-home' };
@@ -563,6 +590,15 @@
     if (S().sound && S().keySound && !ev.repeat) { SND.setVolume(S().volume); SND.play('key'); }
     afterInput();
   }
+  // PowerPoint の図形をクリックで選ぶ（実務課題だけ。ふつうの課題はキーボードで選ぶ）
+  function pickShape(id, add) {
+    var s = app.session, c = s && s.cur;
+    if (!c || c.done || s.paused) return;
+    if (!c.m.mouse) { toast(dojo.mouseOff); return; }
+    if (c.m.book.show) { toast('スライド ショー中はキーで操作します（Esc で終了）'); return; }
+    c.m.book.pick(id, add); c.log.push([add ? 'Shift+クリック' : 'クリック']);
+    afterInput();
+  }
   function sessionKeyUp(e) {
     var s = app.session; if (!s || !s.cur) return;
     var c = s.cur;
@@ -586,7 +622,7 @@
       '<div class="stat"><b>' + L.strokes + '<small>手</small></b><span>かかった手数（手本どおりなら ' + L.par + ' 手）</span></div>' +
       '<div class="stat"><b>' + L.hints + '<small>回</small></b><span>手本を見た回数（1 回につき +' + CASE_HINT / 1000 + ' 秒）</span></div>' +
       '<div class="stat"><b>' + L.stages.length + '</b><span>仕上げた項目</span></div></div>' +
-      '<h2>手本の押し方（自分のやり方と比べる）</h2><table class="list"><tr><th>やること</th><th>選ぶ範囲</th><th>キー</th><th></th></tr>' +
+      '<h2>手本の押し方（自分のやり方と比べる）</h2><table class="list"><tr><th>やること</th><th>' + dojo.atHead + '</th><th>キー</th><th></th></tr>' +
       L.stages.map(function (st) { return '<tr><td>' + esc(st.label) + '</td><td>' + esc(st.at || '—') + '</td><td>' + keysHTML(st.keys) + '</td><td>' + (st.hinted ? '<span class="badge again">手本を見た</span>' : '<span class="badge good">自力</span>') + '</td></tr>'; }).join('') + '</table>' +
       '<div class="links"><button data-act="home"><kbd>Enter</kbd>ホームへ</button><button data-act="again"><kbd>R</kbd>同じ課題をもう一度（数字は変わります）</button></div></div>';
   }
@@ -620,7 +656,7 @@
 
   // ---------- 図鑑 ----------
   function renderCatalog() {
-    var label = { new: 'これから', learning: '練習中', mastered: '習得' }, idx = 0, html = '<div class="wrap"><p class="eyebrow">全 ' + CATALOG.length + ' 技</p><h1>図鑑</h1><p class="lead"><kbd>↑</kbd><kbd>↓</kbd> で選んで <kbd>Enter</kbd> で自由練習（出題の予定には影響しません）。<kbd>Esc</kbd> でホームへ。</p>';
+    var label = { new: 'これから', learning: '練習中', mastered: '習得' }, idx = 0, html = '<div class="wrap"><p class="eyebrow">' + dojo.name + ' 編 ・ 全 ' + CATALOG.length + ' 技</p><h1>図鑑</h1><p class="lead"><kbd>↑</kbd><kbd>↓</kbd> で選んで <kbd>Enter</kbd> で自由練習（出題の予定には影響しません）。<kbd>Esc</kbd> でホームへ。</p>';
     LEVELS.forEach(function (l) {
       html += '<div class="cat-lv"><h2><span class="no">' + l.id + '</span>' + l.name + '<small>' + l.sub + '</small></h2>';
       CATALOG.filter(function (it) { return it.level === l.id; }).forEach(function (it) {
@@ -643,8 +679,8 @@
       '<div class="hint">期限を変えると、その日を起点にペースを引き直します。</div>' +
       '<label for="set-layout">キーボード配列</label><div><select id="set-layout">' + opt('jis', '日本語配列（JIS）', st.layout) + opt('us', '英語配列（US）', st.layout) + '</select></div>' +
       '<div class="hint">＋ や ＆ などの記号キーの場所が変わるため、ヒントの表示を合わせます。</div>' +
-      '<label for="set-focus">新しい技の順番</label><div><select id="set-focus">' + opt(0, 'Lv1 から順番に', st.focus || 0) + LEVELS.map(function (l) { return opt(l.id, 'Lv' + l.id + ' ' + l.name + ' を先に覚える', st.focus || 0); }).join('') + '</select></div>' +
-      '<div class="hint">たとえば「関数を先に」。選んだレベルの技を出し終えたら、残りを Lv1 から順番に出します。</div>' +
+      '<label for="set-focus">新しい技の順番<small>' + dojo.name + ' 編</small></label><div><select id="set-focus">' + opt(0, 'Lv1 から順番に', store.focus()) + LEVELS.map(function (l) { return opt(l.id, 'Lv' + l.id + ' ' + l.name + ' を先に覚える', store.focus()); }).join('') + '</select></div>' +
+      '<div class="hint">いま開いている ' + dojo.name + ' 編の順番です。選んだレベルの技を出し終えたら、残りを Lv1 から順番に出します。</div>' +
       '<label for="set-kbd">キーボード図</label><div class="btns"><select id="set-kbd">' + opt('hint', '新しい技とヒントのときだけ表示', st.kbd) + opt('always', 'いつも表示', st.kbd) + opt('off', '表示しない', st.kbd) + '</select>' +
       '<select id="set-model">' + opt('full', KBD.MODEL_NAME.full, st.kbdModel) + opt('laptop', KBD.MODEL_NAME.laptop, st.kbdModel) + '</select></div>' +
       '<div class="hint">押す場所と、左右どちらの手で押すかを図で示します。練習中は <kbd>F9</kbd> → <kbd>M</kbd> でも切り替えられます。</div>' +
@@ -658,7 +694,7 @@
     function on(id, fn) { $(id).addEventListener('change', function (e) { fn(e.target.value); store.save(); }); }
     $('#set-deadline').addEventListener('change', function (e) { store.setDeadline(e.target.value || null); toast('期限を更新しました'); });
     on('#set-layout', function (v) { st.layout = v; });
-    on('#set-focus', function (v) { st.focus = +v; });
+    on('#set-focus', function (v) { store.setFocus(+v); });
     on('#set-kbd', function (v) { st.kbd = v; });
     on('#set-model', function (v) { st.kbdModel = v; $('#set-tips').innerHTML = tipsHTML(); });
     on('#set-layout', function () { $('#set-tips').innerHTML = tipsHTML(); });
@@ -675,7 +711,7 @@
         else if (a === 'd-copy') { ta.select(); var done = function () { toast('コピーしました。メモ帳などに貼って保存してください'); }; try { navigator.clipboard.writeText(ta.value).then(done, function () { document.execCommand('copy'); done(); }); } catch (e) { document.execCommand('copy'); done(); } }
         else if (a === 'd-file') { try { var el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([ta.value], { type: 'application/json' })); el.download = 'shortcut-dojo-' + store.today() + '.json'; document.body.appendChild(el); el.click(); el.remove(); } catch (e) { toast('この環境ではファイル保存ができません。コピーを使ってください'); } }
         else if (a === 'd-pick') $('#data-file').click();
-        else if (a === 'd-load') { try { store.import(ta.value); closeModal(); toast('読み込みました'); renderSettings(); renderTop(); } catch (e) { toast('読み込めませんでした：' + e.message); } }
+        else if (a === 'd-load') { try { store.import(ta.value); useDojo(S().app); closeModal(); toast('読み込みました'); renderSettings(); renderTop(); } catch (e) { toast('読み込めませんでした：' + e.message); } }
       } };
     $('#modal').innerHTML = '<div class="box"><h2>' + (mode === 'export' ? '進捗を書き出す' : '進捗を読み込む') + '</h2><p>' + (mode === 'export' ? '下の文字列が進捗データです。コピーして保存するか、ファイルとして保存します。' : '書き出したデータを貼り付けるか、ファイルを選んでください。いまの進捗は置き換わります。') + '</p>' +
       '<textarea id="data-text" spellcheck="false"' + (mode === 'export' ? ' readonly' : '') + '>' + esc(text) + '</textarea><input type="file" id="data-file" accept=".json,application/json" hidden>' +
@@ -690,7 +726,7 @@
     function draw() {
       var d = STORE.addDays(store.today(), days);
       $('#modal').innerHTML = '<div class="box"><p class="eyebrow">はじめに</p><h2>ショトカ道場へようこそ</h2>' +
-        '<p>再現した Excel の画面で、仕事の場面どおりに本物のキーを押して覚える稽古です。覚えた技は間隔をあけて何度も出題され、忘れかけた頃に戻ってきます。</p>' +
+        '<p>再現した Excel と PowerPoint の画面で、仕事の場面どおりに本物のキーを押して覚える稽古です。覚えた技は間隔をあけて何度も出題され、忘れかけた頃に戻ってきます。</p>' +
         '<div class="opt"><b>いつまでに全部の技を仕上げますか</b><div class="btns">' +
         [30, 60, 90, 120].map(function (n) { return '<button class="btn' + (n === days ? ' primary' : '') + '" data-act="ob-days" data-n="' + n + '">' + n + ' 日後</button>'; }).join('') +
         '<input type="date" id="ob-date" value="' + d + '" min="' + STORE.addDays(store.today(), 14) + '"></div><p class="small">期限：' + fmtDate(d) + '。あとから設定で変えられます。</p></div>' +
@@ -724,7 +760,7 @@
       go: function (id) { closeModal(); start('attack', { course: id }); },
       act: function (a, el) { if (a === 'ta-go') this.go(el.dataset.id); else if (a === 'cf-no') closeModal(); } };
     $('#modal').innerHTML = '<div class="box"><p class="eyebrow">タイムアタック</p><h2>コースを選ぶ</h2><p>全問クリアするまでの合計時間を競います。ヒントは 1 回につき +' + HINT_PENALTY / 1000 + ' 秒。出題の予定には影響しません。</p><div class="courses">' +
-      list.map(function (c, i) { var b = store.attackBest(c.id); return '<button class="course" data-act="ta-go" data-id="' + c.id + '"><kbd>' + (i + 1) + '</kbd><b>' + esc(c.name) + '</b><span>' + esc(c.sub) + '</span><em>' + (b === null ? '記録なし' : '最速 ' + clock(b, true)) + '</em></button>'; }).join('') +
+      list.map(function (c, i) { var b = store.attackBest(akey(c.id)); return '<button class="course" data-act="ta-go" data-id="' + c.id + '"><kbd>' + (i + 1) + '</kbd><b>' + esc(c.name) + '</b><span>' + esc(c.sub) + '</span><em>' + (b === null ? '記録なし' : '最速 ' + clock(b, true)) + '</em></button>'; }).join('') +
       '</div><p class="small">レベルの技をすべて覚えると、そのレベルの通しコースが増えます。</p><div class="btns end"><button class="btn" data-act="cf-no">やめる <small>Esc</small></button></div></div>';
     $('#modal').hidden = false;
   }
@@ -733,9 +769,9 @@
     app.modal = { key: function (ev) { if (ev.key === 'Escape') closeModal(); else if (/^[1-9]$/.test(ev.key) && list[+ev.key - 1]) this.go(list[+ev.key - 1].id); },
       go: function (id) { closeModal(); start('case', { caseId: id }); },
       act: function (a, el) { if (a === 'case-go') this.go(el.dataset.id); else if (a === 'cf-no') closeModal(); } };
-    $('#modal').innerHTML = '<div class="box"><p class="eyebrow">集大成</p><h2>実務課題を選ぶ</h2><p>1 枚のシートを、頼まれたとおりに仕上げます。やり方も順番も自由で、できた項目から ✓ が付きます。全部そろうまでの時間を記録します。手本は <kbd>F1</kbd>（1 回につき +' + CASE_HINT / 1000 + ' 秒）。</p><div class="courses">' +
+    $('#modal').innerHTML = '<div class="box"><p class="eyebrow">集大成</p><h2>実務課題を選ぶ</h2><p>' + dojo.caseLead + 'やり方も順番も自由で、できた項目から ✓ が付きます。全部そろうまでの時間を記録します。手本は <kbd>F1</kbd>（1 回につき +' + CASE_HINT / 1000 + ' 秒）。</p><div class="courses">' +
       list.map(function (c, i) { var b = store.attackBest('case:' + c.id); return '<button class="course" data-act="case-go" data-id="' + c.id + '"><kbd>' + (i + 1) + '</kbd><b>' + esc(c.title) + '</b><span>' + esc(c.sub) + ' ・ 目安 ' + c.minutes + ' 分</span><em>' + (b === null ? '未クリア' : '最速 ' + clock(b, true)) + '</em></button>'; }).join('') +
-      '</div><p class="small">関数（Lv8）と Alt のリボン操作（Lv5）まで覚えてからが本番です。先に試しても構いません。出題の予定には影響しません。</p><div class="btns end"><button class="btn" data-act="cf-no">やめる <small>Esc</small></button></div></div>';
+      '</div><p class="small">' + dojo.caseNote + '先に試しても構いません。出題の予定には影響しません。</p><div class="btns end"><button class="btn" data-act="cf-no">やめる <small>Esc</small></button></div></div>';
     $('#modal').hidden = false;
   }
   function closeModal() { app.modal = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; }
@@ -746,6 +782,7 @@
     if (a === 'start') start(el.dataset.kind, el.dataset.kind === 'timed' ? { minutes: +el.dataset.min } : {});
     else if (a === 'attack') attackBox();
     else if (a === 'cases') caseBox();
+    else if (a === 'dojo') switchDojo(el.dataset.id);
     else if (a === 'catalog') show('catalog');
     else if (a === 'road') { var first = CATALOG.findIndex(function (it) { return it.level === +el.dataset.lv; }); app.catIdx = Math.max(0, first); show('catalog'); }
     else if (a === 'settings') show('settings');
@@ -759,7 +796,7 @@
     else if (a === 'export') dataBox('export');
     else if (a === 'import') dataBox('import');
     else if (a === 'try-sound') { SND.unlock(); sound('good', { combo: 1 }); setTimeout(function () { sound('good', { combo: 4 }); }, 600); setTimeout(function () { sound('hard'); }, 1300); setTimeout(function () { sound('again'); }, 2000); setTimeout(function () { sound('end'); }, 2800); }
-    else if (a === 'reset') confirmBox('進捗をすべて消して、最初からやり直します。元には戻せません。', '消してやり直す', function () { store.reset(); app.bonusNew = 0; show('home'); openOnboard(); });
+    else if (a === 'reset') confirmBox('進捗をすべて消して、最初からやり直します。元には戻せません。', '消してやり直す', function () { store.reset(); store.bonus = {}; useDojo('excel'); show('home'); openOnboard(); });
   }
   document.addEventListener('click', function (e) {
     var t = e.target.closest && e.target.closest('[data-act]');
@@ -780,6 +817,7 @@
       else if (k === '1') start('timed', { minutes: 3 }); else if (k === '2') start('timed', { minutes: 5 }); else if (k === '3') start('timed', { minutes: 10 });
       else if (c === 'KeyD') start('endless'); else if (c === 'KeyR') start('review'); else if (c === 'KeyT') start('test'); else if (c === 'KeyA') attackBox(); else if (c === 'KeyJ') caseBox();
       else if (c === 'KeyZ') show('catalog'); else if (c === 'KeyS') show('settings');
+      else if (c === 'KeyE') switchDojo('excel'); else if (c === 'KeyP') switchDojo('ppt');
     } else if (app.screen === 'result') {
       if (k === 'Enter' || k === 'Escape') { e.preventDefault(); show('home'); } else if (c === 'KeyR') again();
     } else if (app.screen === 'catalog') {
@@ -798,7 +836,8 @@
   window.addEventListener('beforeunload', function (e) { if (app.screen === 'session' && app.session && app.session.results.length) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---------- 起動 ----------
-  window.DOJO = { app: app, store: store, start: start, startFree: startFree, startTask: startTask, show: show, endSession: endSession, addNew: addNew, markKnown: markKnown, courses: courses };
+  window.DOJO = { app: app, store: store, start: start, startFree: startFree, startTask: startTask, show: show, endSession: endSession, addNew: addNew, markKnown: markKnown, courses: courses, useDojo: useDojo, switchDojo: switchDojo, dojo: function () { return dojo; } };
+  useDojo(DOJOS[params.get('app')] ? params.get('app') : S().app);
   show('home');
   if (!S().onboarded && params.get('skip') !== '1') openOnboard();
 })();
