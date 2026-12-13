@@ -134,18 +134,26 @@ kbd small { font-size: 10px; color: var(--mute); margin-left: 3px; }
 #foot .legend { white-space: nowrap; margin: 0; } #foot .legend kbd { margin-left: 12px; margin-right: 4px; } #foot .legend kbd + kbd { margin-left: 1px; } #foot .legend span { margin-left: 14px; color: var(--dim); }
 
 /* キーボード図 */
-#kbd { flex: none; display: flex; gap: 22px; justify-content: center; align-items: center; padding: 10px 22px 0; }
-.kb-wrap { flex: 1; max-width: 880px; min-width: 0; }
-.kb { display: flex; gap: 12px; } .kb-main { flex: 15 1 0; min-width: 0; } .kb-nav { flex: 3 1 0; min-width: 0; }
-.kb-row { display: flex; gap: 3px; margin-bottom: 3px; }
-.kk, .kg { min-width: 0; height: 23px; } .kb-row:first-child .kk, .kb-row:first-child .kg { height: 18px; }
+#kbd { flex: none; display: flex; gap: 22px; justify-content: center; align-items: center; padding: 10px 22px 0; --kh: 23px; --kf: 18px; --kgap: 3px; }
+.kb-wrap { flex: 1; max-width: 1060px; min-width: 0; } .kb-wrap:has(.kb.laptop) { max-width: 800px; }
+.kb { display: flex; gap: 12px; } .kb-main { flex: 15 1 0; min-width: 0; } .kb-nav { flex: 3 1 0; min-width: 0; } .kb-num { flex: 4 1 0; min-width: 0; }
+.kb-row { display: flex; gap: var(--kgap); margin-bottom: var(--kgap); }
+.kk, .kg, .kstack { min-width: 0; height: var(--kh); } .kb-row:first-child .kk, .kb-row:first-child .kg { height: var(--kf); }
 .kk { position: relative; background: linear-gradient(#ffffff, #eef0f4); border: 1px solid #a7afbc; border-bottom-width: 2px; border-radius: 4px; display: grid; place-items: center; overflow: hidden; color: var(--mute); }
 .kk b { font: 500 10.5px/1 var(--mono); } .kk.sm b { font-size: 8.5px; letter-spacing: -.03em; }
 .kk i { position: absolute; left: 3px; top: 1px; font: 500 7.5px/1 var(--mono); font-style: normal; color: var(--dim); }
+.kk.dimk { background: #f1f3f6; border-color: #c9cfd8; color: var(--dim); } .kb-num .kk { background: #f4f5f8; border-color: #b9c0cb; }
+/* 縦に 2 段ぶんあるキー（テンキーの ＋ と Enter）は、上下の 2 片をつなげて見せる */
+.kk.jt { height: calc(var(--kh) + var(--kgap) + 1px); margin-bottom: calc(-1px - var(--kgap)); border-bottom-width: 0; border-radius: 4px 4px 0 0; } .kk.jb { border-top-width: 0; border-radius: 0 0 4px 4px; }
+/* ノートPCの矢印：半分の高さ。↑ と ↓ は上下に重なる。小さい字は Fn と一緒に押したときのキー */
+.kb.laptop .kb-row:last-child { --kh: 27px; }
+.kstack { display: flex; flex-direction: column; gap: 1px; } .kk.half { height: calc((var(--kh) - 1px) / 2); border-bottom-width: 1px; border-radius: 3px; display: flex; align-items: center; justify-content: center; gap: 3px; } .kk.lo { align-self: flex-end; }
+.kk.half b { font-size: 9.5px; } .kk.half i { position: static; order: 2; font-size: 7.5px; letter-spacing: -.02em; }
 .kk.L { background: var(--left); border-color: var(--accent-deep); color: #fff; } .kk.R { background: var(--right); border-color: #a94410; color: #fff; }
 .kk.L i, .kk.R i { color: rgba(255, 255, 255, .85); } .kk.L b, .kk.R b { font-weight: 700; }
 .kk.down { background: var(--ink); border-color: var(--ink); color: #fff; transform: translateY(1px); border-bottom-width: 1px; } .kk.down i { color: rgba(255, 255, 255, .7); }
-.kb-say { flex: none; width: 190px; font-size: 12px; color: var(--mute); } .kb-say p { margin: 0 0 3px; } .kb-say .dim { color: var(--dim); font-size: 11.5px; }
+.kk.jt.down { transform: none; border-bottom-width: 0; } .kk.jb.down { transform: none; border-bottom-width: 2px; }
+.kb-say { flex: none; width: 196px; font-size: 12px; color: var(--mute); } .kb-say p { margin: 0 0 3px; } .kb-say .dim { color: var(--dim); font-size: 11.5px; }
 .kb-say .lg i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 7px; vertical-align: -2px; } .lg i.L { background: var(--left); } .lg i.R { background: var(--right); } .lg i.D { background: var(--ink); }
 
 /* クリア時の表示 */
@@ -160,6 +168,9 @@ kbd small { font-size: 10px; color: var(--mute); margin-left: 3px; }
 @keyframes stamp { from { transform: rotate(-4deg) scale(1.7); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
 #pause { position: absolute; inset: 0; z-index: 60; background: rgba(227, 230, 235, .86); display: flex; align-items: center; justify-content: center; }
 #pause .box { background: var(--paper); border: 1px solid var(--line); border-radius: 3px; padding: 22px 26px; min-width: 440px; box-shadow: 0 30px 50px -20px rgba(20, 24, 31, .55); }
+.tips { margin-top: 12px; padding: 9px 12px 8px; background: #f4f6fb; border-left: 3px solid var(--accent); font-size: 12.5px; color: var(--mute); }
+.tips b { color: var(--ink); } .tips ul { margin: 3px 0 0; padding-left: 1.25em; } .tips li { margin: 2px 0; line-height: 1.5; }
+.form .hint .tips { margin-top: 0; } #pause .box { max-width: 660px; }
 #pause h3 { margin: 0 0 10px; font-size: 18px; } #pause h3 small { font-size: 12.5px; font-weight: 400; color: var(--mute); margin-left: 12px; }
 #pause .row { padding: 7px 8px; border-top: 1px solid var(--rule); cursor: pointer; display: flex; align-items: center; gap: 12px; } #pause .row:hover { background: #f3f5fd; } #pause .row kbd { min-width: 52px; }
 
@@ -287,7 +298,7 @@ textarea { width: 100%; height: 180px; font: 12px/1.5 var(--mono); resize: verti
   .help.lesson, .help.hint { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; align-content: center; align-items: center; }
   .help.lesson .desc, .help.lesson .how, .help.hint .desc, .help.hint .how, .help.long .kline { grid-column: 1 / -1; }
   .xl-ribbon { height: 72px; } .xl-items { height: 54px; } .xl-btn { height: 18px; } .xl-btn.big { height: 54px; }
-  #kbd { padding-top: 6px; } .kb-row { gap: 2px; margin-bottom: 2px; } .kk, .kg { height: 18px; } .kb-row:first-child .kk, .kb-row:first-child .kg { height: 14px; }
+  #kbd { padding-top: 6px; --kh: 18px; --kf: 14px; --kgap: 2px; } .kb.laptop .kb-row:last-child { --kh: 23px; }
   .kb-say { font-size: 11px; } .kb-say p { margin-bottom: 1px; }
 }
 @media (max-height: 700px) { .xl-title { display: none; } .memo .prompt { font-size: 16.5px; } }

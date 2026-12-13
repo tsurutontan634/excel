@@ -359,7 +359,7 @@
     var sp = stepPlan();
     app.board.mark(sp ? sp.presses : []);
     el.lastChild.innerHTML = '<p class="lg"><i class="L"></i>左手で押すキー</p><p class="lg"><i class="R"></i>右手で押すキー</p><p class="lg"><i class="D"></i>いま押しているキー</p>' +
-      (S().kbdModel === 'laptop' ? '<p class="dim">ノートPC（仮の並び）</p>' : '') + '<p class="dim">表示の切り替えは F9 → B</p>';
+      '<p class="dim">F9 → M　' + KBD.MODEL_SHORT[S().kbdModel === 'laptop' ? 'full' : 'laptop'] + 'の図にする</p><p class="dim">F9 → B　図を消す</p>';
   }
   function renderFoot() {
     var c = cur(); if (!c) return;
@@ -423,16 +423,20 @@
     el.innerHTML = '<div class="box"><h3>メニュー<small>' + KIND_LABEL[s.kind] + '</small></h3>' +
       '<div class="row" data-act="p-resume"><kbd>Enter</kbd>再開する</div>' +
       (meta ? '<div class="row" data-act="p-new"><kbd>N</kbd>新しい技を 1 つ足して再開</div><div class="row" data-act="p-known"><kbd>K</kbd>いまの技は「もう知ってる」。次へ進む</div>' : '') +
-      '<div class="row" data-act="p-kbd"><kbd>B</kbd>キーボード図：<b>' + label[S().kbd] + '</b>（押すたびに切り替え）</div>' +
-      (s.kind === 'free' ? '<div class="row" data-act="p-home"><kbd>H</kbd>図鑑に戻る</div>' : '<div class="row" data-act="p-quit"><kbd>Q</kbd>ここで終了して結果を見る</div><div class="row" data-act="p-home"><kbd>H</kbd>ホームに戻る（ここまでの記録は保存済み）</div>') + '</div>';
+      '<div class="row" data-act="p-kbd"><kbd>B</kbd><span>キーボード図：<b>' + label[S().kbd] + '</b>（押すたびに切り替え）</span></div>' +
+      '<div class="row" data-act="p-model"><kbd>M</kbd><span>いま使っているキーボード：<b>' + KBD.MODEL_SHORT[S().kbdModel] + '</b>（押すと' + KBD.MODEL_SHORT[S().kbdModel === 'laptop' ? 'full' : 'laptop'] + 'に切り替え）</span></div>' +
+      (s.kind === 'free' ? '<div class="row" data-act="p-home"><kbd>H</kbd>図鑑に戻る</div>' : '<div class="row" data-act="p-quit"><kbd>Q</kbd>ここで終了して結果を見る</div><div class="row" data-act="p-home"><kbd>H</kbd>ホームに戻る（ここまでの記録は保存済み）</div>') +
+      tipsHTML() + '</div>';
     el.hidden = false;
   }
+  function tipsHTML() { return '<div class="tips"><b>' + KBD.MODEL_SHORT[S().kbdModel] + 'での押し方</b><ul>' + KBD.tips(layout(), S().kbdModel).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>'; }
   function pauseAct(a) {
     var s = app.session; if (!s || !s.paused) return;
     if (a === 'p-resume') togglePause();
     else if (a === 'p-new') { if (s.kind !== 'free') { var ok = addNew(); togglePause(); if (ok && s.cur.done) advance(); } }
     else if (a === 'p-known') { if (s.kind !== 'free') { togglePause(); markKnown(); } }
     else if (a === 'p-kbd') { var order = ['hint', 'always', 'off']; S().kbd = order[(order.indexOf(S().kbd) + 1) % 3]; store.save(); drawPause(); renderSession(true); }
+    else if (a === 'p-model') { S().kbdModel = S().kbdModel === 'laptop' ? 'full' : 'laptop'; store.save(); drawPause(); renderSession(true); }
     else if (a === 'p-quit') { if (s.kind !== 'free') endSession(); }
     else if (a === 'p-home') endSession(true);
   }
@@ -458,6 +462,7 @@
   function sameKey(ev, ex) {
     if (!ex || ex.altTap || !!ev.ctrl !== !!ex.ctrl || !!ev.alt !== !!ex.alt) return false;
     if (!ev.ctrl && !ev.alt && ex.key && ex.key.length === 1 && ev.key && ev.key.length === 1) return ex.key.toLowerCase() === ev.key.toLowerCase();   // 文字は、出た文字で比べる（配列の設定がずれていても合う）
+    if (ex.ctrl && !ex.alt && ((ex.key === '+' && ev.code === 'NumpadAdd') || (ex.key === '-' && ev.code === 'NumpadSubtract'))) return true;   // テンキーの ＋・－ でも同じ操作
     if (ex.code) return ex.code === ev.code && (!!ex.shift === !!ev.shift || (!ev.ctrl && !ev.alt && /^Key/.test(ex.code)));
     return ex.key === ev.key;
   }
@@ -470,7 +475,7 @@
     if (ev.key === 'F9') { if (!ev.repeat) togglePause(); return; }
     if (s.paused) {
       if (ev.repeat) return;
-      var map = { Enter: 'p-resume', KeyN: 'p-new', KeyK: 'p-known', KeyB: 'p-kbd', KeyQ: 'p-quit', KeyH: 'p-home' };
+      var map = { Enter: 'p-resume', KeyN: 'p-new', KeyK: 'p-known', KeyB: 'p-kbd', KeyM: 'p-model', KeyQ: 'p-quit', KeyH: 'p-home' };
       pauseAct(map[ev.key === 'Enter' ? 'Enter' : ev.code]);
       return;
     }
@@ -559,8 +564,9 @@
       '<label for="set-focus">新しい技の順番</label><div><select id="set-focus">' + opt(0, 'Lv1 から順番に', st.focus || 0) + LEVELS.map(function (l) { return opt(l.id, 'Lv' + l.id + ' ' + l.name + ' を先に覚える', st.focus || 0); }).join('') + '</select></div>' +
       '<div class="hint">たとえば「関数を先に」。選んだレベルの技を出し終えたら、残りを Lv1 から順番に出します。</div>' +
       '<label for="set-kbd">キーボード図</label><div class="btns"><select id="set-kbd">' + opt('hint', '新しい技とヒントのときだけ表示', st.kbd) + opt('always', 'いつも表示', st.kbd) + opt('off', '表示しない', st.kbd) + '</select>' +
-      '<select id="set-model">' + opt('full', '外付けキーボード（Home などが独立）', st.kbdModel) + opt('laptop', 'ノートPC（Fn＋矢印で Home など・仮）', st.kbdModel) + '</select></div>' +
-      '<div class="hint">押す場所と、左右どちらの手で押すかを図で示します。</div>' +
+      '<select id="set-model">' + opt('full', KBD.MODEL_NAME.full, st.kbdModel) + opt('laptop', KBD.MODEL_NAME.laptop, st.kbdModel) + '</select></div>' +
+      '<div class="hint">押す場所と、左右どちらの手で押すかを図で示します。練習中は <kbd>F9</kbd> → <kbd>M</kbd> でも切り替えられます。</div>' +
+      '<div class="hint" id="set-tips">' + tipsHTML() + '</div>' +
       '<label for="set-sound">効果音</label><div class="btns"><select id="set-sound">' + opt('1', 'オン', st.sound ? 1 : 0) + opt('0', 'オフ', st.sound ? 1 : 0) + '</select>' +
       '<label class="inline" for="set-vol">音量</label><input type="range" id="set-vol" min="0" max="100" step="5" value="' + Math.round(st.volume * 100) + '">' +
       '<select id="set-key">' + opt('1', 'キーを打つ音あり', st.keySound ? 1 : 0) + opt('0', 'キーを打つ音なし', st.keySound ? 1 : 0) + '</select><button class="btn" data-act="try-sound">試し聞き</button></div>' +
@@ -572,7 +578,8 @@
     on('#set-layout', function (v) { st.layout = v; });
     on('#set-focus', function (v) { st.focus = +v; });
     on('#set-kbd', function (v) { st.kbd = v; });
-    on('#set-model', function (v) { st.kbdModel = v; });
+    on('#set-model', function (v) { st.kbdModel = v; $('#set-tips').innerHTML = tipsHTML(); });
+    on('#set-layout', function () { $('#set-tips').innerHTML = tipsHTML(); });
     on('#set-sound', function (v) { st.sound = v === '1'; });
     on('#set-key', function (v) { st.keySound = v === '1'; });
     on('#set-vol', function (v) { st.volume = +v / 100; sound('good', { combo: 1 }); });

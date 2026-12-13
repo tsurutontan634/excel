@@ -123,6 +123,22 @@ function combo(ev) {
   ok(await ev("st.state.settings.kbd") === 'always', 'F9 → B でキーボード図の出し方を切り替えられる');
   await page.keyboard.press('b'); await page.keyboard.press('b'); await page.keyboard.press('Enter');
   ok(await ev("st.state.settings.kbd") === 'hint' && !(await ev('s.paused')), 'キーボード図の設定が一巡して元に戻る');
+  // キーボードの型：外付け（テンキー付き）⇔ ノートPC（Fn＋矢印で Home など）
+  await page.keyboard.press('F9'); await page.keyboard.press('b'); await page.keyboard.press('Enter');
+  ok(await page.evaluate(() => !!document.querySelector('#kbd .kb.full .kb-num .kk[data-code="NumpadAdd"]') && !!document.querySelector('#kbd .kb-nav .kk[data-code="Home"]')), '外付けの図にはテンキーと Home の島がある');
+  await page.keyboard.press('F9');
+  ok(await page.evaluate(() => /外付けでの押し方/.test(document.querySelector('#pause .tips').textContent)), 'F9 メニューに、そのキーボードでの押し方が出る');
+  await page.keyboard.press('m');
+  ok(await ev("st.state.settings.kbdModel") === 'laptop' && await page.evaluate(() => /ノートPCでの押し方/.test(document.querySelector('#pause .tips').textContent)), 'F9 → M でキーボードの型を切り替えられる');
+  await page.keyboard.press('Enter');
+  ok(await page.evaluate(() => !!document.querySelector('#kbd .kb.laptop') && !document.querySelector('#kbd .kb-num') && !document.querySelector('#kbd .kk[data-code="Home"]') && !!document.querySelector('#kbd .kstack .kk[data-code="ArrowUp"]')), 'ノートPCの図にはテンキーも Home キーもなく、↑↓ は半分の高さで重なる');
+  await page.keyboard.down('Home');
+  ok(await page.evaluate(() => !!document.querySelector('#kbd .kk.down[data-code="Fn"]') && !!document.querySelector('#kbd .kk.down[data-code="ArrowLeft"]')), 'ノートPCの図では、Home を押すと Fn と ← が反応する');
+  await page.keyboard.up('Home');
+  ok(await page.evaluate(() => !document.querySelector('#kbd .kk.down')), 'キーを離すと図の反応も消える');
+  await shot('session-laptop-kbd');
+  await page.keyboard.press('F9'); await page.keyboard.press('m'); await page.keyboard.press('b'); await page.keyboard.press('b'); await page.keyboard.press('Enter');
+  ok(await ev("st.state.settings.kbdModel") === 'full' && await ev("st.state.settings.kbd") === 'hint' && !(await ev('s.paused')), 'キーボードの型と図の設定を元に戻せる');
   await page.keyboard.press('F9'); await page.keyboard.press('h');
   ok(await screen() === 'home', 'F9 → H でホームに戻る');
 
