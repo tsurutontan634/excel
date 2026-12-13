@@ -20,6 +20,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 
 /* ---------- 上部バー ---------- */
 #top { flex: none; height: 48px; display: flex; align-items: center; gap: 18px; padding: 0 22px; background: var(--paper); border-bottom: 1px solid var(--line); }
+#top-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 18px; }
+claude-comment { --claude-height: 30px; --claude-radius: 4px; --claude-color: var(--mute); --claude-background: transparent; --claude-font-family: var(--body); }
 #top .brand { font: 400 19px/1 var(--display); letter-spacing: .04em; }
 #top .rank { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--mute); }
 #top .rank b { color: var(--ink); font-weight: 700; padding: 1px 9px; border: 1.5px solid var(--ink); border-radius: 3px; font-size: 12.5px; }

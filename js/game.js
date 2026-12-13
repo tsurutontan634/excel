@@ -92,7 +92,7 @@
   }
   function renderTop() {
     var r = store.rank(), sk = store.streak(), full = !!document.fullscreenElement;
-    $('#top').innerHTML =
+    $('#top-main').innerHTML =
       '<span class="brand">ショトカ道場</span>' +
       '<span class="rank" title="XP をためるとランクが上がります"><b>' + r.name + '</b><span class="bar"><i style="width:' + Math.round(r.progress * 100) + '%"></i></span><span class="num">' + r.xp + (r.next ? ' / ' + r.next.xp : '') + ' XP</span></span>' +
       '<span class="sp"></span>' +
