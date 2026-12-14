@@ -600,7 +600,7 @@
   function narrow(b, g, w) { for (var c = g.C0; c <= g.CL; c++) b.sh.colW[c] = w || 34; }
   item({
     id: 'alt.autofit', level: 5, title: '列幅を自動調整', keys: ['Alt', 'H', 'O', 'I'], mouse: 6,
-    what: '選択しているセルの中身に合わせて、列の幅を自動で広げる（縮める）。ホーム(H) → 書式(O) → 列の幅の自動調整(I)。',
+    what: '選択しているセルの中身に合わせて、列の幅を自動で広げる（縮める）。',
     when: '#### と表示されているとき。文字が切れているとき。',
     tip: 'Alt は押しっぱなしにせず、1つずつ順番に押す。',
     variants: [
@@ -614,7 +614,7 @@
   });
   item({
     id: 'alt.borders', level: 5, title: '格子の罫線', keys: ['Alt', 'H', 'B', 'A'], mouse: 6,
-    what: '選択範囲のすべてのセルに罫線を引く。ホーム(H) → 罫線(B) → 格子(A)。',
+    what: '選択範囲のすべてのセルに罫線を引く。',
     when: 'とりあえず表らしく見せたいとき。',
     variants: [
       function (rng) { var g; return M({ prompt: '選択中の表に<b>格子の罫線</b>を引いて。', par: 4, keys: ['Alt', 'H', 'B', 'A'],
@@ -627,7 +627,7 @@
   });
   item({
     id: 'alt.center', level: 5, title: '中央揃え', keys: ['Alt', 'H', 'A', 'C'], mouse: 5,
-    what: 'セルの中身を左右の中央に寄せる。ホーム(H) → 中央揃え(A, C)。',
+    what: 'セルの中身を左右の中央に寄せる。',
     when: '見出し行をそろえるとき。',
     variants: [
       function (rng) { var g; return M({ prompt: '選択中の<b>見出しを中央揃え</b>にして。', par: 4, keys: ['Alt', 'H', 'A', 'C'],
@@ -640,7 +640,7 @@
   });
   item({
     id: 'alt.fill', level: 5, title: '塗りつぶし', keys: ['Alt', 'H', 'H'], mouse: 6,
-    what: '色の一覧を開く。矢印で色を選んで Enter。ホーム(H) → 塗りつぶしの色(H)。',
+    what: '色の一覧を開く。矢印で色を選んで Enter。',
     when: '見出しや、注目させたいセルに色を付けるとき。',
     tip: 'この練習の色一覧は簡易版。実物は色数が多いが、矢印で選んで Enter の流れは同じ。',
     variants: [
@@ -654,7 +654,7 @@
   });
   item({
     id: 'alt.freeze', level: 5, title: 'ウィンドウ枠の固定', keys: ['Alt', 'W', 'F', 'F'], mouse: 7,
-    what: '今のセルより上の行と左の列を、スクロールしても動かないよう固定する。表示(W) → ウィンドウ枠の固定(F, F)。',
+    what: '今のセルより上の行と左の列を、スクロールしても動かないよう固定する。',
     when: '長い表・横に広い表で、見出しを見えたままにしたいとき。',
     tip: '「見出しの1つ下・項目名の1つ右」のセルに置いてから実行する。',
     variants: [
@@ -668,7 +668,7 @@
   });
   item({
     id: 'alt.gridlines', level: 5, title: '目盛線を消す', keys: ['Alt', 'W', 'V', 'G'], mouse: 6,
-    what: 'シートの薄いグレーの線（目盛線）の表示を切り替える。表示(W) → 目盛線(V, G)。',
+    what: 'シートの薄いグレーの線（目盛線）の表示を切り替える。',
     when: '人に見せる・資料に貼る表の仕上げ。罫線だけが残って見やすくなる。',
     variants: [
       function (rng) { var g; return M({ prompt: '資料に貼る前の仕上げ。<b>薄いグレーの目盛線を消して</b>。', par: 4, keys: ['Alt', 'W', 'V', 'G'],
@@ -697,7 +697,7 @@
   }
   item({
     id: 'alt.sort', level: 5, title: '並べ替え', keys: ['Alt', 'A', 'S', 'D'], mouse: 6,
-    what: '今いる列の値で、表の行を並べ替える。データ(A) → 降順(S, D)／昇順(S, A)。',
+    what: '今いる列の値で、表の行を並べ替える。最後の 1 文字が D なら降順（大きい順）、A なら昇順（小さい順）。',
     when: '売上の大きい順・小さい順に並べて、上位や外れ値を見たいとき。',
     tip: '並べ替えたい列の中のセルを1つ選んでから実行する。',
     variants: [
@@ -711,7 +711,7 @@
   });
   item({
     id: 'alt.rename', level: 5, title: 'シート名を変える', keys: ['Alt', 'H', 'O', 'R'], mouse: 6,
-    what: 'シート見出しを編集できる状態にする。名前を打って Enter。ホーム(H) → 書式(O) → シート名の変更(R)。',
+    what: 'シート見出しを編集できる状態にする。名前を打って Enter。',
     when: 'Sheet1 のままのシートに名前を付けるとき。',
     variants: [
       function (rng) { var nm; return M({ prompt: 'シート名が Sheet1 のまま。<b>{N}</b> に変えて。', par: 7, keys: ['Alt', 'H', 'O', 'R', 'type:{N}', 'Enter'],

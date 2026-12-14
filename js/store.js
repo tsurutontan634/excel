@@ -22,6 +22,43 @@
       items: {}, stats: { xp: 0, sessions: 0, savedSec: 0, streak: 0, lastDay: null, days: {}, attack: {}, tests: [] } };
   }
 
+  var DEVICE_KEYS = ['layout', 'kbd', 'kbdModel', 'sound', 'volume', 'keySound'];   // 端末ごとに持つ設定（アカウント側の内容で上書きしない）
+  function valid(st) { return !!st && st.v === 1 && !!st.items && typeof st.items === 'object' && !!st.settings && typeof st.settings === 'object'; }
+  function hasProgress(st) { return !!st && (Object.keys(st.items || {}).length > 0 || ((st.stats || {}).xp || 0) > 0); }
+  // 時刻の印がない（この仕組みより前の）データには、最後に練習した日から印を付ける
+  function stamp(st) {
+    if (typeof st.savedAt === 'number') { if (typeof st.progAt !== 'number') st.progAt = hasProgress(st) ? st.savedAt : 0; return; }
+    var day = st.stats && st.stats.lastDay, t = hasProgress(st) ? (day ? parseYmd(day).getTime() + 86399000 : 1) : 0;
+    st.savedAt = t; st.progAt = t;
+  }
+  // 同じ技の記録が 2 つあるとき、どちらを残すか：着手済み → 最後に練習した日が新しい → 練習した回数が多い → 箱が上
+  // （新しいほうで間違えて箱が下がっていたら、それが今の実力なので下がったほうを残す）
+  function rank(r) { return r ? [r.intro ? 1 : 0, r.last || '', r.seen || 0, r.box || 0] : [-1, '', 0, 0]; }
+  function ahead(a, b) { var x = rank(a), y = rank(b); for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; }
+  function fastest(x, y) { return typeof x === 'number' && typeof y === 'number' ? Math.min(x, y) : (typeof x === 'number' ? x : (typeof y === 'number' ? y : null)); }
+  // 2 つの進捗を 1 つにまとめる。土台は進捗の新しいほう。技は最後に練習したほう、XP などは大きいほう、タイムは速いほうを残す
+  function mergeStates(a, b) {
+    var newer = (a.progAt || 0) >= (b.progAt || 0) ? a : b, older = newer === a ? b : a, out = JSON.parse(JSON.stringify(newer));
+    var oi = older.items || {}, S1 = out.stats = out.stats || {}, S2 = older.stats || {};
+    out.items = out.items || {};
+    Object.keys(oi).forEach(function (id) {
+      var mine = out.items[id], best = fastest(mine && mine.best, oi[id] && oi[id].best);
+      if (ahead(oi[id], mine)) out.items[id] = JSON.parse(JSON.stringify(oi[id]));
+      if (out.items[id]) out.items[id].best = best;
+    });
+    ['xp', 'sessions', 'savedSec'].forEach(function (k) { S1[k] = Math.max(S1[k] || 0, S2[k] || 0); });
+    if ((S2.lastDay || '') > (S1.lastDay || '')) { S1.lastDay = S2.lastDay; S1.streak = S2.streak || 0; }
+    S1.days = S1.days || {};
+    Object.keys(S2.days || {}).forEach(function (d) { if (!S1.days[d] || (S2.days[d].missions || 0) > (S1.days[d].missions || 0)) S1.days[d] = S2.days[d]; });
+    S1.attack = S1.attack || {};
+    Object.keys(S2.attack || {}).forEach(function (c) { if (!S1.attack[c] || S2.attack[c].best < S1.attack[c].best) S1.attack[c] = S2.attack[c]; });
+    var seen = {}, tests = (S1.tests || []).concat(S2.tests || []).filter(function (t) { var k = [t.day, t.score, t.n, t.ms].join('|'); if (seen[k]) return false; seen[k] = 1; return true; });
+    tests.sort(function (x, y) { return x.day < y.day ? -1 : x.day > y.day ? 1 : 0; });
+    S1.tests = tests.slice(-30);
+    delete out.resetAt;
+    return out;
+  }
+
   // catalogs: { excel: [...], ppt: [...] } のように、道場（アプリ）ごとの全項目（出題順）。配列を渡すと Excel だけになる
   function Store(catalogs, opts) {
     opts = opts || {};
@@ -59,16 +96,67 @@
     var f = fresh(this.today());
     st.settings = Object.assign(f.settings, st.settings); st.stats = Object.assign(f.stats, st.stats); st.items = st.items || {};
     this.state = st;
+    stamp(st);
   };
-  Store.prototype.save = function () { try { if (this.storage) this.storage.setItem(KEY, JSON.stringify(this.state)); } catch (e) { this.persistent = false; } };
+  // 保存する。progress=true は「進捗が変わった」保存（技の記録・XP・記録・期限・読み込み・やり直し）。設定だけの変更は false
+  // savedAt は最後に保存した時刻、progAt は最後に進捗が変わった時刻。アカウント側との突き合わせに使う
+  Store.prototype.save = function (progress) {
+    var t = Math.max(this.now().getTime(), (this.state.savedAt || 0) + 1);   // 必ず前より大きくする（端末の時計がずれていても、変更があったことが分かるように）
+    this.state.savedAt = t; if (progress) this.state.progAt = t;
+    this.persist();
+    if (this.onSave) { try { this.onSave(); } catch (e) { /* 保存の通知で練習を止めない */ } }
+  };
+  Store.prototype.persist = function () { try { if (this.storage) this.storage.setItem(KEY, JSON.stringify(this.state)); } catch (e) { this.persistent = false; } };
+  Store.prototype.hasProgress = function () { return hasProgress(this.state); };
+
+  // ----- アカウント側の保存との突き合わせ（cloud.js から使う） -----
+  // アカウント側へ送る中身。syncAt（どの版と同期済みか）は、この端末だけの覚え書きなので入れない
+  Store.prototype.snapshot = function () { var c = JSON.parse(JSON.stringify(this.state)); delete c.syncAt; return JSON.stringify(c); };
+  Store.prototype.markSynced = function (at) { this.state.syncAt = at; this.persist(); };
+  // アカウント側の内容に入れ替える。いまの手元の進捗は控えに残し、配列や音などこの端末の設定は手元のものを保つ
+  Store.prototype.adopt = function (remote, at) {
+    var cur = this.state, st = JSON.parse(JSON.stringify(remote));
+    if (!valid(st)) throw new Error('形式が違います');
+    if (hasProgress(cur)) this.backup(cur);
+    if (cur.settings && cur.settings.onboarded) DEVICE_KEYS.forEach(function (k) { if (cur.settings[k] !== undefined) st.settings[k] = cur.settings[k]; });
+    this.state = st; this.load_fix(); stamp(st);
+    st.syncAt = at; st.savedAt = at;
+    this.use(this.catalogs[st.settings.app] ? st.settings.app : this.app);
+    this.persist();
+  };
+  // 手元とアカウント側の両方に、相手の知らない進捗があるとき：技ごとに進んでいるほうを残して 1 つにまとめる
+  // at はまとめた相手（アカウント側）の版。まとめたあとの手元は「その版を取り込み済みで、さらに変更あり」になる
+  Store.prototype.mergeWith = function (remote, at) {
+    if (!valid(remote)) throw new Error('形式が違います');
+    this.backup(this.state);
+    var merged = mergeStates(this.state, remote);
+    DEVICE_KEYS.forEach(function (k) { if (this.state.settings[k] !== undefined) merged.settings[k] = this.state.settings[k]; }, this);
+    merged.savedAt = Math.max(merged.savedAt || 0, this.state.savedAt || 0, at || 0);   // まとめた結果は、どちらの版よりも新しい（時計のずれた端末が混ざっていても）
+    this.state = merged; this.load_fix();
+    merged.syncAt = at;
+    this.use(this.catalogs[merged.settings.app] ? merged.settings.app : this.app);
+    this.save(true);
+  };
+  Store.prototype.backup = function (st) { try { if (this.storage) this.storage.setItem(KEY + ':backup', JSON.stringify({ at: this.now().getTime(), state: st })); } catch (e) { /* 控えが取れなくても続ける */ } };
   Store.prototype.export = function () { return JSON.stringify(this.state, null, 1); };
   Store.prototype.import = function (text) {
     var st = JSON.parse(text);
     if (!st || st.v !== 1 || !st.items || !st.settings) throw new Error('形式が違います');
-    this.state = st; this.load_fix(); this.save();
+    // 読み込みは「置き換え」。どの版と同期済みかは手元のものを引き継ぐので、アカウント側もこの内容に置き換わる
+    var at = this.state && this.state.syncAt;
+    if (at !== undefined) st.syncAt = at; else delete st.syncAt;
+    st.savedAt = Math.max(+st.savedAt || 0, (this.state && this.state.savedAt) || 0, at || 0);   // 古い書き出しでも「いまの版より新しい変更」として扱う
+    delete st.resetAt;
+    this.state = st; this.load_fix(); this.save(true);
   };
   Store.prototype.load_fix = function () { var f = fresh(this.today()); this.state.settings = Object.assign(f.settings, this.state.settings); this.state.stats = Object.assign(f.stats, this.state.stats); };
-  Store.prototype.reset = function () { this.state = fresh(this.today()); this.save(); };
+  // 最初からやり直す。resetAt を残すので、アカウント側にも「消した」ことが伝わる（syncAt は保つ）
+  Store.prototype.reset = function () {
+    var old = this.state || {}, st = fresh(this.today());
+    if (old.syncAt !== undefined) st.syncAt = old.syncAt;
+    st.savedAt = old.savedAt || 0;
+    this.state = st; this.save(true); st.resetAt = st.savedAt; this.persist();
+  };
 
   // ----- 項目の状態 -----
   Store.prototype.rec = function (id) { return this.state.items[id] || null; };
@@ -101,7 +189,7 @@
     else if (grade === 'hard') { r.box = Math.max(1, r.box); r.due = addDays(today, 1); r.retry = false; }
     else if (grade === 'again') { r.miss++; r.box = Math.max(1, r.box - 1); r.due = today; r.retry = true; }
     if (grade === 'good' && info.ms && (r.best === null || info.ms < r.best)) r.best = info.ms;
-    this.save();
+    this.save(true);
     return r;
   };
 
@@ -111,7 +199,7 @@
     if (!r) r = st.items[id] = { box: 0, due: today, seen: 0, ok: 0, miss: 0, best: null, intro: null, last: null, retry: false, v: -1 };
     if (!r.intro) r.intro = today;
     r.box = Math.max(r.box, 2); r.due = addDays(today, INTERVALS[r.box]); r.retry = false; r.last = today;
-    this.save();
+    this.save(true);
     return r;
   };
 
@@ -146,7 +234,7 @@
     st.deadline = d || null;
     Object.keys(this.catalogs).forEach(function (a) { self.app = a; self.catalog = self.catalogs[a]; self.setBase(d ? { day: self.today(), intro: self.countIntroduced() } : null); });
     this.app = cur; this.catalog = this.catalogs[cur];
-    this.save();
+    this.save(true);
   };
   Store.prototype.pace = function () {
     var st = this.state, today = this.today(), total = this.catalog.length, self = this;
@@ -175,21 +263,21 @@
     d.missions++; if (grade === 'good') d.perfect++; if (grade === 'intro') d.intro++; d.xp += xp;
     st.xp += xp; st.savedSec += Math.max(0, savedSec || 0);
     if (st.lastDay !== today) { st.streak = st.lastDay === addDays(today, -1) ? st.streak + 1 : 1; st.lastDay = today; }
-    this.save();
+    this.save(true);
   };
   Store.prototype.logAttack = function (course, ms) {
     var ta = this.state.stats.attack || (this.state.stats.attack = {}), prev = ta[course] ? ta[course].best : null, isBest = prev === null || ms < prev;
     if (isBest) ta[course] = { best: Math.round(ms), day: this.today() };
-    this.save();
+    this.save(true);
     return { isBest: isBest, prev: prev };
   };
   Store.prototype.attackBest = function (course) { var ta = this.state.stats.attack || {}; return ta[course] ? ta[course].best : null; };
   Store.prototype.logTest = function (score, n, ms) {
     var t = this.state.stats.tests || (this.state.stats.tests = []);
     t.push({ day: this.today(), score: score, n: n, ms: Math.round(ms) }); if (t.length > 30) t.shift();
-    this.save();
+    this.save(true);
   };
-  Store.prototype.logSession = function () { this.state.stats.sessions++; this.save(); };
+  Store.prototype.logSession = function () { this.state.stats.sessions++; this.save(true); };
   Store.prototype.streak = function () { var st = this.state.stats, today = this.today(); return (st.lastDay === today || st.lastDay === addDays(today, -1)) ? st.streak : 0; };
   Store.prototype.rank = function () {
     var xp = this.state.stats.xp, i = 0;
@@ -198,6 +286,6 @@
     return { index: i, name: RANKS[i].name, xp: xp, next: next, progress: next ? (xp - RANKS[i].xp) / (next.xp - RANKS[i].xp) : 1 };
   };
 
-  root.STORE = { Store: Store, INTERVALS: INTERVALS, MASTER_BOX: MASTER_BOX, RANKS: RANKS, ymd: ymd, addDays: addDays, diffDays: diffDays, KEY: KEY };
+  root.STORE = { Store: Store, INTERVALS: INTERVALS, MASTER_BOX: MASTER_BOX, RANKS: RANKS, ymd: ymd, addDays: addDays, diffDays: diffDays, KEY: KEY, DEVICE_KEYS: DEVICE_KEYS, mergeStates: mergeStates, valid: valid };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.STORE;
 })(typeof window !== 'undefined' ? window : globalThis);

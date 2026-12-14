@@ -453,9 +453,8 @@
   function keepY(l, s) { return l.every(function (q, i) { return eq(q.y, s[i].y); }); }
   function keepX(l, s) { return l.every(function (q, i) { return eq(q.x, s[i].x); }); }
   var RAG = [0, 18, -24, 42, -12, 30];
-  var ALIGN_WHAT = 'Alt → H（ホーム）→ G（配置）→ A（配置）と開いて、最後の 1 文字で揃え方を選ぶ。';
   item({ id: 'p.al.left', level: 5, title: '左端を揃える', keys: ['Alt', 'H', 'G', 'A', 'L'], mouse: 8,
-    what: ALIGN_WHAT + 'L は Left。選んだ図形の左端が、いちばん左の図形にそろう。',
+    what: '選んだ図形の左端が、いちばん左の図形にそろう。',
     when: '縦に並べた箱や文字の、左のラインをそろえるとき。目で合わせるより速くて正確。',
     tip: '図形を 1 つだけ選んでいるときは、スライドの端に対して揃う。',
     variants: [
@@ -465,14 +464,14 @@
         function (l, s) { var x = Math.min.apply(null, s.map(function (q) { return q.x; })); return l.every(function (q) { return eq(q.x, x); }) && keepY(l, s); })
     ] });
   item({ id: 'p.al.right', level: 5, title: '右端を揃える', keys: ['Alt', 'H', 'G', 'A', 'R'], mouse: 8,
-    what: ALIGN_WHAT + 'R は Right。選んだ図形の右端が、いちばん右の図形にそろう。',
+    what: '選んだ図形の右端が、いちばん右の図形にそろう。',
     when: '数字の箱や、右に寄せたい注記のラインをそろえるとき。',
     variants: [
       alignV('R', '数字の箱の<b>右端がばらばら</b>。いちばん右にそろえて（3 つとも選択済み）。', function (d, rng) { base(d, rng.pick(HEADS)); return stack(d, ['1,240', '86', '12,905'], { x: 420, w: 240, gap: 36, dx: offsets(rng, 3, RAG), ws: [240, 204, 264], st: { al: 'r', size: 22 } }); },
         function (l, s) { var x = Math.max.apply(null, s.map(function (q) { return q.x + q.w; })); return l.every(function (q) { return eq(q.x + q.w, x); }) && keepY(l, s); })
     ] });
   item({ id: 'p.al.top', level: 5, title: '上端を揃える', keys: ['Alt', 'H', 'G', 'A', 'T'], mouse: 8,
-    what: ALIGN_WHAT + 'T は Top。選んだ図形の上端が、いちばん上の図形にそろう。',
+    what: '選んだ図形の上端が、いちばん上の図形にそろう。',
     when: '横に並べた箱の高さが、少しずつずれているとき。',
     variants: [
       alignV('T', '横に並んだ箱が<b>上下にがたついている</b>。上端をそろえて（4 つとも選択済み）。', function (d, rng) { base(d, rng.pick(HEADS)); return row(d, rng.shuffle(FLOW).slice(0, 4), { w: 150, gap: 30, dy: offsets(rng, 4, RAG) }); },
@@ -481,14 +480,14 @@
         function (l, s) { var y = Math.min.apply(null, s.map(function (q) { return q.y; })); return l.every(function (q) { return eq(q.y, y); }) && keepX(l, s); })
     ] });
   item({ id: 'p.al.bottom', level: 5, title: '下端を揃える', keys: ['Alt', 'H', 'G', 'A', 'B'], mouse: 8,
-    what: ALIGN_WHAT + 'B は Bottom。選んだ図形の下端が、いちばん下の図形にそろう。',
+    what: '選んだ図形の下端が、いちばん下の図形にそろう。',
     when: '棒グラフのように、高さの違う図形の足元をそろえるとき。',
     variants: [
       alignV('B', '図形で作った棒グラフ。<b>棒の足元</b>がそろっていない。下端をそろえて（4 本とも選択済み）。', function (d, rng) { base(d, rng.pick(KPI) + 'の推移'); return row(d, ['Q1', 'Q2', 'Q3', 'Q4'], { w: 96, gap: 48, y: 150, hs: rng.shuffle([120, 168, 216, 264]), dy: offsets(rng, 4, RAG), st: { fill: '#2f5fc4', line: 'none', color: '#ffffff', size: 18 } }); },
         function (l, s) { var y = Math.max.apply(null, s.map(function (q) { return q.y + q.h; })); return l.every(function (q) { return eq(q.y + q.h, y); }) && keepX(l, s); })
     ] });
   item({ id: 'p.al.center', level: 5, title: '左右の中央を揃える', keys: ['Alt', 'H', 'G', 'A', 'C'], mouse: 8,
-    what: ALIGN_WHAT + 'C は Center。選んだ図形の左右の中心が、1 本の縦の線にそろう。',
+    what: '選んだ図形の左右の中心が、1 本の縦の線にそろう。',
     when: '幅の違う箱を縦に積むとき。1 つだけ選べば、スライドの真ん中に置ける。',
     variants: [
       alignV('C', '幅の違う箱を縦に積んだ。<b>左右の中心</b>を 1 本にそろえて（3 つとも選択済み）。', function (d, rng) { base(d, rng.pick(HEADS)); return stack(d, rng.shuffle(FLOW).slice(0, 3), { x: 270, gap: 36, y: 126, ws: rng.shuffle([240, 324, 408]), dx: offsets(rng, 3, [0, 36, -30, 60]) }); },
@@ -497,7 +496,7 @@
         function (l, s) { return eq(l[0].x, (W - s[0].w) / 2) && keepY(l, s); })
     ] });
   item({ id: 'p.al.middle', level: 5, title: '上下の中央を揃える', keys: ['Alt', 'H', 'G', 'A', 'M'], mouse: 8,
-    what: ALIGN_WHAT + 'M は Middle。選んだ図形の上下の中心が、1 本の横の線にそろう。',
+    what: '選んだ図形の上下の中心が、1 本の横の線にそろう。',
     when: '高さの違う箱と矢印を、横一列に並べるとき。',
     variants: [
       alignV('M', '高さの違う箱が横に並んでいる。<b>上下の中心</b>を 1 本にそろえて（3 つとも選択済み）。', function (d, rng) { base(d, rng.pick(HEADS)); return row(d, rng.shuffle(PLAN).slice(0, 3), { gap: 54, y: 180, hs: rng.shuffle([72, 108, 144]), dy: offsets(rng, 3, [0, 30, -24, 48]) }); },
@@ -507,7 +506,7 @@
     ] });
   function uneven(rng, n) { var o = []; for (var i = 0; i < n; i++) o.push(i === 0 || i === n - 1 ? 0 : rng.pick([-24, -18, 18, 24])); if (n === 4 && o[1] === o[2]) o[2] = -o[2]; return o; }
   item({ id: 'p.dist.h', level: 5, title: '左右に等間隔で並べる', keys: ['Alt', 'H', 'G', 'A', 'H'], mouse: 9,
-    what: ALIGN_WHAT + 'H は Horizontally。両端の図形はそのままに、あいだの図形を、すき間が同じになるよう置き直す。',
+    what: '両端の図形はそのままに、あいだの図形を、すき間が同じになるよう置き直す。',
     when: '横に並べた箱のすき間をそろえるとき。3 つ以上選んで使う。',
     tip: '先に両端の 2 つの位置を決めてから使うと、全体の幅が思いどおりになる。',
     variants: [
@@ -517,7 +516,7 @@
         function (l, s) { return gapsEq(l, 'h') && eq(l[0].x, s[0].x) && eq(l[2].x, s[2].x) && keepY(l, s); })
     ] });
   item({ id: 'p.dist.v', level: 5, title: '上下に等間隔で並べる', keys: ['Alt', 'H', 'G', 'A', 'V'], mouse: 9,
-    what: ALIGN_WHAT + 'V は Vertically。上端と下端の図形はそのままに、あいだの図形を等間隔に置き直す。',
+    what: '上端と下端の図形はそのままに、あいだの図形を等間隔に置き直す。',
     when: '縦に並べた箱や行のすき間をそろえるとき。',
     variants: [
       alignV('V', '縦に並んだ箱の<b>すき間がばらばら</b>。等間隔にして（4 つとも選択済み）。', function (d, rng) { base(d, rng.pick(HEADS)); return stack(d, rng.shuffle(PLAN).slice(0, 4), { gap: 36, y: 102, dy: uneven(rng, 4) }); },

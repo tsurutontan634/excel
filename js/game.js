@@ -14,7 +14,7 @@
   var dojo, CATALOG, LEVELS, byId, CASES, caseById;
   function itemOf(id) { return byId[id] || caseById[id]; }
   var params = new URLSearchParams(location.search);
-  var store = new STORE.Store({ excel: EXCEL.ITEMS, ppt: PPT.ITEMS });
+  var store = new STORE.Store({ excel: EXCEL.ITEMS, ppt: PPT.ITEMS }), cloud = null;
   var app = { screen: 'home', lock: false, forceLock: params.get('lock') === '1', lockRefused: false, session: null, view: null, board: null, catIdx: 0, last: null, ticker: null, modal: null, starting: false };
   function useDojo(id) {
     dojo = DOJOS[id] || DOJOS.excel;
@@ -61,6 +61,17 @@
       caps.push('<kbd>' + esc(ch.cap) + (ch.note ? '<small>' + ch.note + '</small>' : '') + '</kbd>');
       return caps.join('<span class="plus">+</span>') + (ch.count > 1 ? '<span class="times">×' + ch.count + '</span>' : '');
     }).join('<i class="then">→</i>') + '</span>';
+  }
+
+  // 覚え方：Alt のあとの文字が、英語のメニュー名のどの文字か（下線）。いま押す文字は色を付ける
+  function memoHTML(keys, step) {
+    var ch = MEMO.at(MEMO.chunks(dojo.id, keys), step || 0);
+    if (!ch) return '';
+    var on = (step || 0) - ch.at - (ch.kind === 'alt' ? 1 : 0);
+    return '<div class="mem" title="下線の文字が、英語版のメニュー名の中でそのキーにあたる文字です"><b>覚え方</b>' + ch.parts.map(function (p, i) {
+      var name = p.hl >= 0 ? esc(p.en.slice(0, p.hl)) + '<u>' + esc(p.en.charAt(p.hl)) + '</u>' + esc(p.en.slice(p.hl + 1)) : esc(p.en);
+      return '<span class="mm' + (i === on ? ' on' : '') + '"><kbd>' + esc(p.k) + '</kbd><span class="en">' + name + '</span><small>' + esc(p.ja) + (p.say ? '。' + esc(p.say) + ' と覚える' : '') + '</small></span>';
+    }).join('<i class="then">→</i>') + '</div>';
   }
 
   // ---------- 音・トースト ----------
@@ -110,6 +121,7 @@
     if (name === 'result') renderResult();
     if (name === 'catalog') renderCatalog();
     if (name === 'settings') renderSettings();
+    if (name !== 'session' && cloud) cloud.poke();   // 練習が終わった：アカウント側との突き合わせ・保存をここで片付ける（描き終えてから）
   }
   function renderTop() {
     var r = store.rank(), sk = store.streak(), full = !!document.fullscreenElement;
@@ -117,7 +129,8 @@
       '<span class="brand">ショトカ道場</span><span class="chip dj">' + dojo.name + ' 編</span>' +
       '<span class="rank" title="XP をためるとランクが上がります"><b>' + r.name + '</b><span class="bar"><i style="width:' + Math.round(r.progress * 100) + '%"></i></span><span class="num">' + r.xp + (r.next ? ' / ' + r.next.xp : '') + ' XP</span></span>' +
       '<span class="sp"></span>' +
-      (store.persistent ? '' : '<span class="chip warn">このブラウザでは進捗を保存できません</span>') +
+      (store.persistent || cloudOn() ? '' : '<span class="chip warn">このブラウザでは進捗を保存できません</span>') +
+      (cloud && cloud.status !== 'off' ? '<span class="chip sv ' + cloud.status + '" title="' + esc(saveNote()) + '">' + esc(cloudLabel()) + '</span>' : '') +
       (sk ? '<span class="chip">連続 ' + sk + ' 日</span>' : '') +
       (full ? '<span class="chip' + (app.lock ? ' on' : '') + '">' + (app.lock ? '全画面・全キー練習可' : '全画面（Esc で解除）') + '</span>' : '') +
       (app.screen === 'session' ? '' : '<button class="tbtn" data-act="full">' + (full ? '全画面を終了' : '全画面にする') + '</button>');
@@ -422,7 +435,7 @@
     if (mode === 'case') {
       var st = c.stage >= 0 ? m.stages[c.stage] : null, nd = m.checks(m.book).filter(function (x) { return x[1]; }).length;
       if (c.hinted && st) help = '<div class="help hint long"><div class="ttl"><span>手本（+' + CASE_HINT / 1000 + '秒）</span>' + esc(st.label) + '</div>' +
-        (m.atText ? (m.atText(st) ? '<div class="desc">' + m.atText(st) + '</div>' : '') : st.at ? '<div class="desc">まず <b>' + esc(st.at) + '</b> を選ぶ（盤面のオレンジの枠）。選べたら：</div>' : '') + '<div class="kline">' + keysHTML(st.keys) + '</div>' + (st.note ? '<div class="desc">' + esc(st.note) + '</div>' : '') + how + '</div>';
+        (m.atText ? (m.atText(st) ? '<div class="desc">' + m.atText(st) + '</div>' : '') : st.at ? '<div class="desc">まず <b>' + esc(st.at) + '</b> を選ぶ（盤面のオレンジの枠）。選べたら：</div>' : '') + '<div class="kline">' + keysHTML(st.keys) + '</div>' + (st.note ? '<div class="desc">' + esc(st.note) + '</div>' : '') + memoHTML(st.keys, c.kstep) + how + '</div>';
       else help = '<div class="help"><div class="par">完了 <b>' + nd + '</b> / ' + m.stages.length + '<i></i>いま <b>' + c.strokes + '</b> 手</div>' +
         '<div class="desc">やり方も順番も自由。右の「やること」が全部 ✓ になれば完成。<kbd>F1</kbd> で、いま止まっている項目の手本（+' + CASE_HINT / 1000 + ' 秒）。最初からやり直すなら <kbd>Shift</kbd><span class="plus">+</span><kbd>F1</kbd></div></div>';
       $('#brief').innerHTML = '<div class="memo"><div class="who">' + esc(m.who) + 'より</div><div class="prompt">' + m.prompt + '</div></div>' + help;
@@ -430,8 +443,8 @@
     }
     if (m.checks) checks = '<div class="checks">' + m.checks(m.book).map(function (x) { return '<span class="' + (x[1] ? 'ok' : '') + '">' + (x[1] ? '✓ ' : '□ ') + esc(x[0]) + '</span>'; }).join('') + '</div>';
     var long = c.expect.length > 10 ? ' long' : '';
-    if (mode === 'lesson') help = '<div class="help lesson' + long + '"><div class="ttl"><span>新しい技</span>' + esc(it.title) + '</div><div class="kline">' + keysHTML(m.keys) + '</div><div class="desc">' + esc(it.what) + ' <b>使いどころ：</b>' + esc(it.when) + '</div>' + how + '</div>';
-    else if (c.hinted) help = '<div class="help hint' + long + '"><div class="ttl"><span>' + (mode === 'test' ? '答え（不正解扱い）' : mode === 'attack' ? 'ヒント（+' + HINT_PENALTY / 1000 + '秒）' : 'ヒント') + '</span>' + esc(it.title) + '</div><div class="kline">' + keysHTML(m.keys) + '</div><div class="desc">' + esc(it.what) + '</div>' + how + '</div>';
+    if (mode === 'lesson') help = '<div class="help lesson' + long + '"><div class="ttl"><span>新しい技</span>' + esc(it.title) + '</div><div class="kline">' + keysHTML(m.keys) + '</div><div class="desc">' + esc(it.what) + ' <b>使いどころ：</b>' + esc(it.when) + '</div>' + memoHTML(m.keys, c.kstep) + how + '</div>';
+    else if (c.hinted) help = '<div class="help hint' + long + '"><div class="ttl"><span>' + (mode === 'test' ? '答え（不正解扱い）' : mode === 'attack' ? 'ヒント（+' + HINT_PENALTY / 1000 + '秒）' : 'ヒント') + '</span>' + esc(it.title) + '</div><div class="kline">' + keysHTML(m.keys) + '</div><div class="desc">' + esc(it.what) + '</div>' + memoHTML(m.keys, c.kstep) + how + '</div>';
     else help = '<div class="help"><div class="par">' + (it.loose ? '目安' : '最短') + ' <b>' + m.par + '</b> 手<i></i>いま <b class="' + (c.strokes > m.par && !it.loose ? 'over' : '') + '">' + c.strokes + '</b> 手</div>' +
       '<div class="desc">' + (mode === 'test' ? 'テスト中。<kbd>F1</kbd> で答えを見ると不正解になります。' : mode === 'attack' ? '<kbd>F1</kbd> のヒントは +' + HINT_PENALTY / 1000 + ' 秒。' : 'わからなければ <kbd>F1</kbd> でヒント。') + ' 盤面を戻すなら <kbd>Shift</kbd><span class="plus">+</span><kbd>F1</kbd></div></div>';
     $('#brief').innerHTML = '<div class="memo"><div class="who">' + esc(m.who) + 'より</div><div class="prompt">' + m.prompt + '</div>' + checks + '</div>' + help;
@@ -689,7 +702,7 @@
       '<label class="inline" for="set-vol">音量</label><input type="range" id="set-vol" min="0" max="100" step="5" value="' + Math.round(st.volume * 100) + '">' +
       '<select id="set-key">' + opt('1', 'キーを打つ音あり', st.keySound ? 1 : 0) + opt('0', 'キーを打つ音なし', st.keySound ? 1 : 0) + '</select><button class="btn" data-act="try-sound">試し聞き</button></div>' +
       '<label>進捗データ</label><div class="btns"><button class="btn" data-act="export">書き出す（バックアップ）</button><button class="btn" data-act="import">読み込む</button><button class="btn danger" data-act="reset">最初からやり直す</button></div>' +
-      '<div class="hint">進捗はこのブラウザの中に保存されます。別のPC・別のブラウザに移すときは、書き出して読み込みます。</div>' +
+      '<div class="hint" id="save-note">' + esc(saveNote()) + '</div>' +
       '</div><div class="links"><button data-act="home"><kbd>Esc</kbd>ホームへ</button></div></div>';
     function on(id, fn) { $(id).addEventListener('change', function (e) { fn(e.target.value); store.save(); }); }
     $('#set-deadline').addEventListener('change', function (e) { store.setDeadline(e.target.value || null); toast('期限を更新しました'); });
@@ -713,7 +726,7 @@
         else if (a === 'd-pick') $('#data-file').click();
         else if (a === 'd-load') { try { store.import(ta.value); useDojo(S().app); closeModal(); toast('読み込みました'); renderSettings(); renderTop(); } catch (e) { toast('読み込めませんでした：' + e.message); } }
       } };
-    $('#modal').innerHTML = '<div class="box"><h2>' + (mode === 'export' ? '進捗を書き出す' : '進捗を読み込む') + '</h2><p>' + (mode === 'export' ? '下の文字列が進捗データです。コピーして保存するか、ファイルとして保存します。' : '書き出したデータを貼り付けるか、ファイルを選んでください。いまの進捗は置き換わります。') + '</p>' +
+    $('#modal').innerHTML = '<div class="box"><h2>' + (mode === 'export' ? '進捗を書き出す' : '進捗を読み込む') + '</h2><p>' + (mode === 'export' ? '下の文字列が進捗データです。コピーして保存するか、ファイルとして保存します。' : '書き出したデータを貼り付けるか、ファイルを選んでください。いまの進捗は置き換わります' + (cloud && cloud.status !== 'off' ? '（アカウントに保存してある進捗も、この内容に置き換わります）。' : '。')) + '</p>' +
       '<textarea id="data-text" spellcheck="false"' + (mode === 'export' ? ' readonly' : '') + '>' + esc(text) + '</textarea><input type="file" id="data-file" accept=".json,application/json" hidden>' +
       '<div class="btns">' + (mode === 'export' ? '<button class="btn primary" data-act="d-copy">コピーする</button><button class="btn" data-act="d-file">ファイルで保存</button>' : '<button class="btn primary" data-act="d-load">読み込む</button><button class="btn" data-act="d-pick">ファイルを選ぶ</button>') + '<button class="btn" data-act="d-close">閉じる <small>Esc</small></button></div></div>';
     $('#modal').hidden = false;
@@ -742,6 +755,7 @@
         if (a === 'ob-lay') { lay = el.dataset.v; draw(); }
         if (a === 'ob-go') { st.layout = lay; st.onboarded = true; store.setDeadline(STORE.addDays(store.today(), days)); closeModal(); show('home'); }
       } };
+    app.modal.onboard = true;
     $('#modal').hidden = false; draw();
     if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
       navigator.keyboard.getLayoutMap().then(function (map) { var v = map.get('BracketLeft'); if (v === '@') lay = 'jis'; else if (v === '[') lay = 'us'; if (app.modal && $('#ob-date')) draw(); }, function () {});
@@ -796,7 +810,7 @@
     else if (a === 'export') dataBox('export');
     else if (a === 'import') dataBox('import');
     else if (a === 'try-sound') { SND.unlock(); sound('good', { combo: 1 }); setTimeout(function () { sound('good', { combo: 4 }); }, 600); setTimeout(function () { sound('hard'); }, 1300); setTimeout(function () { sound('again'); }, 2000); setTimeout(function () { sound('end'); }, 2800); }
-    else if (a === 'reset') confirmBox('進捗をすべて消して、最初からやり直します。元には戻せません。', '消してやり直す', function () { store.reset(); store.bonus = {}; useDojo('excel'); show('home'); openOnboard(); });
+    else if (a === 'reset') confirmBox('進捗をすべて消して、最初からやり直します。' + (cloud && cloud.status !== 'off' ? 'アカウントに保存してある進捗も消え、ほかの PC・ブラウザでも最初からになります。' : '') + '元には戻せません。', '消してやり直す', function () { store.reset(); store.bonus = {}; useDojo('excel'); show('home'); openOnboard(); });
   }
   document.addEventListener('click', function (e) {
     var t = e.target.closest && e.target.closest('[data-act]');
@@ -838,6 +852,50 @@
   // ---------- 起動 ----------
   window.DOJO = { app: app, store: store, start: start, startFree: startFree, startTask: startTask, show: show, endSession: endSession, addNew: addNew, markKnown: markKnown, courses: courses, useDojo: useDojo, switchDojo: switchDojo, dojo: function () { return dojo; } };
   useDojo(DOJOS[params.get('app')] ? params.get('app') : S().app);
+
+  // ---------- アカウント側の保存 ----------
+  // Claude のページとして開いたときは、進捗をアカウント側にも保存する（別の PC・ブラウザでも続きから）。使えないときはこのブラウザの中だけ
+  function cloudOn() { return !!cloud && (cloud.status === 'synced' || cloud.status === 'saving'); }
+  // 帯に出す状態。このブラウザの中に保存できない環境では「このブラウザに保存中」とは言わない
+  function cloudLabel() {
+    var st = cloud.status;
+    if (!store.persistent && st === 'waiting') return 'アカウント未接続（まだ保存できていません）';
+    if (!store.persistent && st === 'stopped') return 'アカウント保存は停止中（保存できていません）';
+    return CLOUD.LABEL[st];
+  }
+  function saveNote() {
+    var st = cloud ? cloud.status : 'off', t = cloud && cloud.lastSync ? new Date(cloud.lastSync) : null, hm = t ? '（最後の保存 ' + t.getHours() + ':' + ('0' + t.getMinutes()).slice(-2) + '）' : '';
+    var here = store.persistent;
+    if (st === 'synced' || st === 'saving') return '進捗は、あなたのアカウントに保存されます' + hm + '。別の PC・別のブラウザでも、同じアカウントでこのページを開けば続きから練習できます。配列・キーボード図・音の設定は端末ごとです。';
+    if (st === 'checking') return 'アカウント側の進捗を確認しています。' + (here ? '確認できるまでは、このブラウザの中に保存します。' : '');
+    if (st === 'waiting') return 'アカウント側にまだつながっていません。' + (here ? '進捗はこのブラウザの中に保存してあり、つながったら自動でアカウントにも保存します。' : 'このブラウザの中には保存できない環境なので、つながるまでの進捗はページを閉じると消えます。つながったら自動で保存します。');
+    if (st === 'stopped') return 'アカウント側への保存が止まっています。' + (here ? '進捗はこのブラウザの中に保存しています。' : 'このブラウザの中にも保存できない環境です。') + 'ページを開き直すと再開を試みます。念のため「書き出す」で控えを取れます。';
+    return here ? '進捗はこのブラウザの中に保存されます。別の PC・別のブラウザに移すときは、書き出して読み込みます。' : 'このブラウザでは進捗を保存できません。続きから練習したいときは、終わる前に「書き出す」で控えを取ってください。';
+  }
+  var onboardAt = Date.now() + 4000, onboardAsked = false;
+  function maybeOnboard() {
+    if (onboardAsked || S().onboarded || params.get('skip') === '1' || app.session || app.modal) return;
+    if (cloud.status === 'checking' && Date.now() < onboardAt) return;      // アカウント側に進捗があるかもしれない。少しだけ待つ
+    onboardAsked = true; openOnboard();
+  }
+  cloud = new CLOUD.Cloud(store, {
+    busy: function () { return !!app.session; },
+    onChange: function () { renderTop(); var n = $('#save-note'); if (n && app.screen === 'settings') n.textContent = saveNote(); maybeOnboard(); },
+    onAdopt: function (how) {
+      store.bonus = {}; useDojo(S().app);
+      if (app.modal && app.modal.onboard) { closeModal(); onboardAsked = false; }
+      if (!app.session) show(app.screen);
+      maybeOnboard();
+      toast(how === 'merge' ? 'この端末の進捗と、アカウントの進捗を 1 つにまとめました' : 'アカウントに保存してあった進捗を読み込みました', 3600);
+    }
+  });
+  store.onSave = function () { cloud.changed(); };
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') cloud.flush(); });
+  window.addEventListener('pagehide', function () { cloud.flush(); });
+  window.DOJO.cloud = cloud;
+
   show('home');
-  if (!S().onboarded && params.get('skip') !== '1') openOnboard();
+  cloud.start();
+  maybeOnboard();
+  setTimeout(maybeOnboard, 4100);
 })();

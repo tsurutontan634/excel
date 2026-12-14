@@ -1,9 +1,12 @@
 /* e2e.js — 本物のブラウザ（Chromium）で、実際のキー入力を使って全課題と各モードの流れを確認する
-   実行: node tests/e2e.js   （Playwright が必要） SHOTS=<フォルダ> で画面を保存、PART=ppt で PowerPoint 編だけ */
+   実行: node tests/e2e.js   （Playwright が必要） SHOTS=<フォルダ> で画面を保存
+   PART=ppt で PowerPoint 編だけ、PART=sync で「覚え方」とアカウント保存だけ */
 const { chromium } = require('playwright');
 const path = require('path');
-const URL = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?skip=1';
+const BASE = 'file://' + path.resolve(__dirname, '..', 'index.html');
+const URL = BASE + '?skip=1';
 const SHOTS = process.env.SHOTS || null;
+const PART = process.env.PART || '';
 
 function combo(ev) {
   const p = [];
@@ -41,7 +44,7 @@ function combo(ev) {
   await page.goto(URL);
   await fresh(0);
 
-  if (process.env.PART !== 'ppt') {   // PART=ppt で PowerPoint 編だけを確認
+  if (!PART) {   // PART を付けたときは、その部分だけを確認
   // 1) 全項目・全バリエーションを、ヒントどおりの実キー入力でクリアできるか（自由練習）
   const items = await page.evaluate(() => EXCEL.ITEMS.map(it => ({ id: it.id, n: it.variants.length })));
   let runs = 0;
@@ -279,6 +282,7 @@ function combo(ev) {
 
   }
 
+  if (!PART || PART === 'ppt') {
   // 9) PowerPoint 編：道場の切り替え・全課題・クリックで選ぶ実務課題・記録の分かれ方
   await fresh(3);                                                             // Excel を 3 つ覚えた状態から
   const xlRecs = () => page.evaluate(() => JSON.stringify(EXCEL.ITEMS.map(it => DOJO.store.rec(it.id) || 0)));
@@ -425,6 +429,201 @@ function combo(ev) {
   ok(await page.evaluate(() => DOJO.dojo().id === 'ppt' && DOJO.store.attackBest('ppt:mix') !== null), '再読み込みしても PowerPoint 編のまま、記録も残る');
   await page.keyboard.press('e');
   ok(await page.evaluate(() => DOJO.dojo().id === 'excel' && DOJO.store.countIntroduced() === 3 && document.querySelectorAll('#home .road li').length === EXCEL.LEVELS.length + 1) && xlBefore === await xlRecs(), 'E で Excel 編に戻ると、Excel の進み具合は元のまま');
+
+  }
+
+  if (!PART || PART === 'sync') {
+  // 10) 覚え方：キーの文字が英語のメニュー名のどの文字か（下線）。新しい技・ヒント・手本に出て、いま押す文字に色が付く
+  await fresh(0);
+  const mem = () => page.evaluate(() => { const el = document.querySelector('#brief .help .mem'); return el ? { text: el.textContent, u: [...el.querySelectorAll('u')].map(x => x.textContent).join(''), n: el.querySelectorAll('.mm').length, on: [...el.querySelectorAll('.mm.on kbd')].map(x => x.textContent).join(''), oneLine: el.getBoundingClientRect().height < 40 } : null; });
+  await page.evaluate(() => DOJO.startFree('alt.autofit'));
+  await page.evaluate(() => DOJO.startTask({ id: 'alt.autofit', mode: 'lesson' }, 0, 11));
+  let mm = await mem();
+  ok(mm && /覚え方/.test(mm.text) && /Home/.test(mm.text) && /Format/.test(mm.text) && /AutoFit/.test(mm.text) && mm.n === 3 && mm.u.toUpperCase() === 'HOI', '新しい技に覚え方が出る（Alt → H → O → I ＝ Home → Format → AutoFit）: ' + JSON.stringify(mm));
+  ok(mm && mm.on === '' && mm.oneLine, '押す前はどれも色なし、1 行に収まる');
+  await page.keyboard.press('Alt'); ok((await mem()).on === 'H', 'Alt を押すと H（Home）に色が付く');
+  await page.keyboard.press('h'); ok((await mem()).on === 'O', 'H を押すと O（Format）に移る');
+  await page.keyboard.press('o'); ok((await mem()).on === 'I', 'O を押すと I（AutoFit）に移る');
+  await shot('memo-lesson');
+  await page.keyboard.press('i'); ok(await cur('c.done'), '覚え方どおりに押してクリアできる');
+  await page.waitForTimeout(260); await page.keyboard.press('Enter');
+  await page.evaluate(() => DOJO.startTask({ id: 'alt.borders', mode: 'free' }, 0, 11));
+  ok(await mem() === null, 'ヒントを出すまでは、覚え方も出ない');
+  await page.keyboard.press('F1'); mm = await mem();
+  ok(mm && /Borders/.test(mm.text) && await page.evaluate(() => !!document.querySelector('#brief .help.hint .mem')), 'ヒントにも覚え方が出る: ' + JSON.stringify(mm));
+  await page.evaluate(() => DOJO.startTask({ id: 'fmt.bold', mode: 'lesson' }, 0, 11)); mm = await mem();
+  ok(mm && /Bold/.test(mm.text) && mm.u === 'B', 'Ctrl+B は Bold の B');
+  // どの技でも、覚え方があるものには出て、ないものには出ない（辞書と画面が食い違わない）
+  let memShown = 0, memBad = [];
+  for (const dj of ['excel', 'ppt']) {
+    await page.evaluate(() => DOJO.endSession(true)); await page.evaluate(d => { DOJO.useDojo(d); DOJO.show('home'); }, dj);
+    const ids = await page.evaluate(() => DOJO.dojo().data.ITEMS.map(it => it.id));
+    await page.evaluate(id => DOJO.startFree(id), ids[0]);
+    for (const id of ids) {
+      await page.evaluate(id => DOJO.startTask({ id: id, mode: 'lesson' }, 0, 11), id);
+      const want = await cur("!!MEMO.at(MEMO.chunks(DOJO.dojo().id, c.m.keys), 0)"), got = await mem();
+      if (got) memShown++;
+      if (!!got !== want || (got && !got.oneLine && await page.evaluate(() => window.innerWidth >= 1440))) memBad.push(id);
+    }
+  }
+  ok(memBad.length === 0 && memShown >= 30, '覚え方は ' + memShown + ' 個の技に出る（辞書どおり・1 行）: ' + memBad.join(','));
+  await page.evaluate(() => DOJO.startTask({ id: 'p.dist.h', mode: 'lesson' }, 0, 11)); mm = await mem();
+  ok(mm && /Arrange/.test(mm.text) && /Align/.test(mm.text) && /Horizontally/.test(mm.text) && mm.u.toUpperCase() === 'HGAH', 'PowerPoint：Alt → H → G → A → H は Home → Arrange → Align → Horizontally: ' + JSON.stringify(mm));
+  await shot('memo-ppt');
+  await page.evaluate(() => DOJO.endSession(true)); await page.evaluate(() => { DOJO.useDojo('excel'); DOJO.show('home'); });
+  // 実務課題の手本にも出る（その項目のキーに覚え方があるとき）
+  await page.keyboard.press('j'); await page.keyboard.press('1'); await inSession();
+  const stN = await cur('c.m.stages.length'); let caseMem = 0, caseBad = 0;
+  for (let i = 0; i < stN; i++) {
+    await page.keyboard.press('F1');
+    const want = await cur("!!MEMO.at(MEMO.chunks('excel', c.m.stages[c.stage].keys), 0)"), got = await mem();
+    if (got) caseMem++; if (!!got !== want) caseBad++;
+    const keys = await page.evaluate(() => { const c = DOJO.app.session.cur, st = c.m.stages[c.stage]; if (st.at) c.m.book.select(st.at); return KEYS.toEvents(st.keys, 'us'); });
+    await play(keys); await page.waitForTimeout(40);
+  }
+  ok(caseBad === 0 && caseMem > 0, '実務課題の手本にも覚え方が出る（' + caseMem + ' / ' + stN + ' 項目）');
+  await page.evaluate(() => DOJO.endSession(true));
+
+  // 11) アカウント側の保存：ページの外（このテストの通常の開き方）では働かず、表示も出ない
+  ok(await page.evaluate(() => DOJO.cloud.status === 'off' && !document.querySelector('#top .chip.sv')), 'Claude のページの外では、アカウント保存の表示は出ない');
+  await page.evaluate(() => DOJO.show('settings'));
+  ok(await page.evaluate(() => /このブラウザの中に保存/.test(document.querySelector('#save-note').textContent)), '設定には「このブラウザの中に保存」と出る');
+  await page.evaluate(() => DOJO.show('home'));
+
+  // ここからは、ページが使う保存先を説明書どおりのふるまいで真似て、2 台のブラウザ（別々の保存領域）で確かめる
+  const docs = {}, devices = []; let sets = 0, failNext = null;
+  const FAKE = delay => {
+    const subs = [];
+    const snap = (d, pending) => ({ id: 'progress', exists: d != null, data: () => (d == null ? undefined : JSON.parse(JSON.stringify(d))), metadata: { fromCache: false, hasPendingWrites: !!pending } });
+    const emit = (p, d, pending) => subs.forEach(x => { if (x.on && x.path === p) x.next(snap(d, pending)); });
+    window.__dbPush = (p, d) => emit(p, d, false);
+    const db = { doc: p => ({
+      path: p,
+      set: data => { emit(p, data, true); return window.__dbSet(p, data).then(() => { emit(p, data, false); }, e => { throw { code: /unavailable/.test(String(e && e.message)) ? 'unavailable' : 'internal', message: String(e && e.message) }; }); },
+      onSnapshot: (next, error) => { const x = { path: p, next, error, on: true }; subs.push(x); window.__dbGet(p).then(d => { if (x.on) next(snap(d, false)); }); return () => { x.on = false; }; }
+    }) };
+    const user = { id: () => Promise.resolve('viewer-1') };
+    window.claude = { use: name => new Promise(res => setTimeout(() => res(name === 'db' ? db : name === 'user' ? user : null), delay)) };
+  };
+  async function device(name, delay, noStorage) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), d = { name, ctx, errs: [] };
+    if (noStorage) await ctx.addInitScript(() => { Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('denied', 'SecurityError'); } }); });   // ブラウザの中に保存できない環境
+    await ctx.exposeBinding('__dbGet', (src, p) => (docs[p] === undefined ? null : docs[p]));
+    await ctx.exposeBinding('__dbSet', async (src, p, data) => {
+      if (failNext) { const c = failNext; failNext = null; throw new Error(c); }
+      sets++; docs[p] = data;
+      for (const o of devices) if (o.pg !== src.page) o.pg.evaluate(([p, data]) => window.__dbPush && window.__dbPush(p, data), [p, data]).catch(() => {});
+      return true;
+    });
+    await ctx.addInitScript(FAKE, delay || 150);                               // 保存先が使えるようになるまでの時間（本物でも少しかかる）
+    d.pg = await ctx.newPage();
+    d.pg.on('pageerror', e => d.errs.push(e.message)); d.pg.on('console', m => { if (m.type() === 'error') d.errs.push(m.text()); });
+    d.ev = f => d.pg.evaluate(f);
+    d.wait = (f, ms) => d.pg.waitForFunction(f, null, { timeout: ms || 6000 }).then(() => true, () => false);
+    d.play = async events => { for (const e of events) { if (e.altTap) await d.pg.keyboard.press('Alt'); else await d.pg.keyboard.press(combo(e)); } };
+    // 「どんどん進む」で n 問こなして、F9 → F（結果を見る）で終える
+    d.practice = async n => {
+      await d.pg.keyboard.press('d'); await d.wait(() => DOJO.app.screen === 'session' && DOJO.app.session && DOJO.app.session.cur);
+      for (let i = 0; i < n; i++) { await d.play(await d.ev(() => KEYS.toEvents(DOJO.app.session.cur.m.keys, 'us'))); await d.pg.waitForTimeout(270); if (i < n - 1) await d.pg.keyboard.press('Enter'); }
+    };
+    d.finish = async () => { await d.ev(() => DOJO.endSession()); };
+    d.intro = () => d.ev(() => Object.keys(DOJO.store.state.items).sort().join(','));
+    d.chip = () => d.ev(() => { const el = document.querySelector('#top .chip.sv'); return el ? el.className.replace('chip sv ', '') + ':' + el.textContent : ''; });
+    devices.push(d);
+    await d.pg.goto(BASE);
+    return d;
+  }
+  const DOC = 'data/users/viewer-1/progress', remote = () => (docs[DOC] ? JSON.parse(docs[DOC].json) : null), ritems = () => Object.keys((remote() || {}).items || {}).sort().join(',');
+  const waitSets = async (n, ms) => { for (let t = 0; t < (ms || 6000) && sets < n; t += 50) await page.waitForTimeout(50); return sets >= n; };
+
+  // 11a) はじめての端末：アカウント側が空だと確かめてから「はじめに」を出す。まっさらな状態は送らない
+  const A = await device('A', 1500);
+  ok(await A.ev(() => DOJO.cloud.status === 'checking' && !DOJO.app.modal) && /確認中/.test(await A.chip()), '開いた直後は「アカウントを確認中…」で、まだ「はじめに」を出さない');
+  ok(await A.wait(() => DOJO.cloud.status === 'synced' && DOJO.app.modal && DOJO.app.modal.onboard), 'アカウント側が空と分かったら「はじめに」が出る');
+  ok(sets === 0, 'まっさらな端末は、アカウント側に何も書かない');
+  await A.pg.click('[data-act="ob-lay"][data-v="us"]'); await A.pg.keyboard.press('Enter');
+  ok(await waitSets(1) && remote().settings.onboarded && !!remote().settings.deadline && docs[DOC].v === 1 && typeof docs[DOC].savedAt === 'number', '最初の設定を済ませると、アカウント側に保存される');
+  ok(await A.wait(() => DOJO.cloud.status === 'synced') && (await A.chip()) === 'synced:アカウントに保存済み', '上の帯に「アカウントに保存済み」と出る: ' + await A.chip());
+  if (SHOTS) await A.pg.screenshot({ path: path.join(SHOTS, 'sync-home.png') });
+  // 11b) 練習中は 1 問ごとに書かず、終わったときにまとめて書く
+  await A.ev(() => { DOJO.store.state.settings.sound = false; });
+  await A.practice(3);
+  await A.pg.waitForTimeout(3000);                                             // ふだんの待ち時間（2.5 秒）を過ぎても、練習中は書かない
+  ok(sets === 1 && await A.ev(() => Object.keys(DOJO.store.state.items).length >= 2), '練習中は、進んでもアカウントへは書かない（このブラウザには保存済み）');
+  await A.finish();
+  ok(await waitSets(2) && ritems() === await A.intro() && remote().stats.xp === await A.ev(() => DOJO.store.state.stats.xp), '練習を終えると、進捗がアカウントに保存される: ' + ritems());
+  ok(await A.wait(() => DOJO.cloud.status === 'synced') && await A.ev(() => DOJO.app.screen === 'result'), '結果の画面のまま「保存済み」になる');
+
+  // 11c) 別のブラウザ（保存領域が空）で開く：「はじめに」を出さず、続きから
+  const B = await device('B');
+  ok(await B.wait(() => DOJO.cloud.status === 'synced' && Object.keys(DOJO.store.state.items).length > 0), '別のブラウザで開くと、アカウントの進捗が読み込まれる');
+  ok(await B.intro() === await A.intro() && await B.ev(() => DOJO.store.state.settings.onboarded && !DOJO.app.modal && DOJO.app.screen === 'home') && await B.ev(() => DOJO.store.state.stats.xp) === await A.ev(() => DOJO.store.state.stats.xp), '技・XP・期限がそのまま引き継がれ、「はじめに」は出ない');
+  ok(await B.ev(() => /アカウントに保存してあった進捗を読み込みました/.test(document.querySelector('#toast').textContent) && !document.querySelector('#toast').hidden), '読み込んだことを知らせる');
+  ok(await B.ev(() => document.querySelectorAll('#home .road .dot.learning, #home .road .dot.mastered, #home .road .dot.due').length > 0 || /\d/.test(document.querySelector('#top .rank .num').textContent)), 'ホームの表示も読み込んだ進捗になる');
+  await B.pg.waitForTimeout(4300);
+  ok(sets === 2 && await B.ev(() => !DOJO.app.modal), '読み込んだだけでは書き込まない。あとから「はじめに」が出ることもない');
+  // 11d) B で進めると、開いたままの A にも届く
+  await B.ev(() => { DOJO.store.state.settings.sound = false; });
+  await A.ev(() => DOJO.show('home'));
+  await B.practice(3); await B.finish();
+  ok(await waitSets(3) && ritems() === await B.intro(), 'B の進捗がアカウントに保存される');
+  ok(await A.wait(() => /読み込みました/.test(document.querySelector('#toast').textContent)) && await A.intro() === await B.intro(), '開いたままの A にも、B の進捗が届く');
+  // 11e) A が練習している最中に B が進める：A の練習は邪魔せず、終わってから 1 つにまとめる
+  await B.ev(() => DOJO.show('home'));
+  await A.pg.keyboard.press('d'); await A.wait(() => DOJO.app.screen === 'session' && DOJO.app.session && DOJO.app.session.cur);
+  const aTask = await A.ev(() => DOJO.app.session.cur.it.id);
+  await B.practice(2); await B.finish(); await waitSets(4);
+  const recs = d => d.ev(() => JSON.stringify(DOJO.store.state.items));
+  ok(await A.wait(() => DOJO.cloud.pending === true) && await A.ev(() => DOJO.app.screen === 'session' && DOJO.app.session.cur.it.id) === aTask && await recs(A) !== await recs(B), '練習中の A は、進捗を入れ替えられない（出題もそのまま）');
+  await A.play(await A.ev(() => KEYS.toEvents(DOJO.app.session.cur.m.keys, 'us'))); await A.pg.waitForTimeout(270);
+  const aOnly = await A.intro(), bOnly = await B.intro(), before5 = sets;
+  await A.finish();
+  ok(await A.wait(() => /1 つにまとめました/.test(document.querySelector('#toast').textContent)), '練習が終わると、両方の進捗を 1 つにまとめたと知らせる');
+  const union = [...new Set((aOnly + ',' + bOnly).split(','))].sort().join(',');
+  ok(await waitSets(before5 + 1) && ritems() === union && await A.intro() === union, 'まとめた結果（両方の技）がアカウントに保存される');
+  ok(await B.wait(() => DOJO.cloud.status === 'synced' && /読み込みました/.test(document.querySelector('#toast').textContent)) && await B.intro() === union, 'B にも、まとめた結果が届く');
+  ok(await A.ev(() => DOJO.app.screen === 'result' && !!document.querySelector('#result').textContent), 'A は結果の画面のまま');
+  // 11f) 設定の説明と、やり直しの確認
+  await A.ev(() => DOJO.show('settings'));
+  ok(await A.ev(() => /あなたのアカウントに保存/.test(document.querySelector('#save-note').textContent) && /最後の保存/.test(document.querySelector('#save-note').textContent)), '設定に、アカウントに保存していることと最後の保存時刻が出る');
+  if (SHOTS) await A.pg.screenshot({ path: path.join(SHOTS, 'sync-settings.png') });
+  await A.pg.click('[data-act="reset"]');
+  ok(await A.ev(() => /アカウントに保存してある進捗も消え/.test(document.querySelector('#modal').textContent)), '「最初からやり直す」の確認に、アカウント側も消えると書いてある');
+  const before6 = sets;
+  await A.pg.click('[data-act="cf-yes"]');
+  ok(await waitSets(before6 + 1) && ritems() === '' && typeof remote().resetAt === 'number', 'やり直すと、アカウント側も空になる');
+  ok(await B.wait(() => Object.keys(DOJO.store.state.items).length === 0 && DOJO.app.modal && DOJO.app.modal.onboard), 'B も最初からになる');
+  ok(await B.ev(() => !!JSON.parse(localStorage.getItem(STORE.KEY + ':backup')).state.items) , 'B のブラウザには、消える前の進捗の控えが残る');
+  // 11g) 一時的に保存できないとき：表示で分かり、自動でやり直す
+  failNext = 'unavailable'; const before7 = sets;
+  await A.pg.click('[data-act="ob-lay"][data-v="us"]'); await A.pg.keyboard.press('Enter');
+  ok(await A.wait(() => DOJO.cloud.status === 'waiting') && /未接続/.test(await A.chip()) && await A.ev(() => JSON.parse(localStorage.getItem(STORE.KEY)).settings.onboarded), '保存に失敗したら「未接続」と出る（このブラウザには保存済み）');
+  ok(await waitSets(before7 + 1, 9000) && await A.wait(() => DOJO.cloud.status === 'synced') && remote().settings.onboarded, '少し待つと自動でやり直して「保存済み」に戻る');
+  // 11h) 開き直しても、同じ進捗のまま余計な書き込みをしない
+  await A.practice(2); await A.finish(); await waitSets(before7 + 2);
+  const before8 = sets, aItems = await A.intro();
+  await A.pg.reload();
+  ok(await A.wait(() => DOJO.cloud.status === 'synced') && await A.intro() === aItems && await A.ev(() => !DOJO.app.modal), '開き直しても進捗はそのまま');
+  await A.pg.waitForTimeout(3200);
+  ok(sets === before8, '変更がなければ、開き直しても書き込まない');
+  // 11i) ブラウザの中に保存できない環境（埋め込まれたページなど）でも、アカウント側だけで続きから練習できる
+  const C = await device('C', 150, true);
+  ok(await C.wait(() => DOJO.cloud.status === 'synced' && Object.keys(DOJO.store.state.items).length > 0) && await C.intro() === aItems, 'このブラウザに保存できなくても、アカウントの進捗を読み込める');
+  ok(await C.ev(() => !DOJO.store.persistent && !document.querySelector('#top .chip.warn') && !DOJO.app.modal) && (await C.chip()) === 'synced:アカウントに保存済み', 'アカウントに保存できているあいだは「保存できません」の注意を出さない');
+  await C.ev(() => { DOJO.store.state.settings.sound = false; });
+  const before9 = sets;
+  await C.practice(3); await C.finish();
+  ok(await waitSets(before9 + 1) && await C.wait(() => DOJO.cloud.status === 'synced'), 'その環境での練習も、アカウントに保存される');
+  const cItems = await C.intro();
+  await C.pg.reload();
+  ok(await C.wait(() => DOJO.cloud.status === 'synced' && Object.keys(DOJO.store.state.items).length > 0) && await C.intro() === cItems && cItems !== aItems && await C.ev(() => !DOJO.app.modal), '開き直しても続きから（「はじめに」も出ない）');
+  failNext = 'unavailable';
+  await C.ev(() => { DOJO.store.state.settings.sound = false; });
+  await C.practice(1); await C.finish();
+  ok(await C.wait(() => DOJO.cloud.status === 'waiting') && /まだ保存できていません/.test(await C.chip()) && await C.ev(() => !!document.querySelector('#top .chip.warn')), '保存に失敗している間は、保存できていないと正直に出す: ' + await C.chip());
+  ok(await C.wait(() => DOJO.cloud.status === 'synced', 9000) && await C.ev(() => !document.querySelector('#top .chip.warn')), '自動でやり直して保存できたら、注意は消える');
+  for (const d of devices) { ok(d.errs.length === 0, d.name + ' ページ内エラーなし: ' + d.errs.join(' | ')); await d.ctx.close(); }
+  }
 
   ok(errors.length === 0, 'ページ内エラーなし: ' + errors.join(' | '));
   console.log('e2e: ' + pass + ' passed, ' + fail + ' failed');
